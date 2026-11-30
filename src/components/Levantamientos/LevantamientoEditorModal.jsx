@@ -9,7 +9,8 @@ import {
   Download,
   Trash2,
   Palette,
-  Rocket
+  Rocket,
+  WifiOff
 } from 'lucide-react';
 import {
   saveLevantamiento,
@@ -17,6 +18,11 @@ import {
   convertLevantamientoToPropuesta,
   convertLevantamientoToProject
 } from '../../services/levantamientosService';
+import {
+  saveOfflineLevantamiento,
+  deleteOfflineLevantamiento,
+  isLikelyNetworkError
+} from '../../utils/offlineLevantamientos';
 import { SignedAttachment } from '../Propuestas/SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
@@ -28,12 +34,14 @@ export default function LevantamientoEditorModal({
   initialLev = null,
   empleados = [],
   disenadores = [],
+  isOnline = true,
   canConvert = true,
   canDelete = false,
   onClose,
   onSaved
 }) {
   const navigate = useNavigate();
+  const isOfflineItem = Boolean(initialLev?.isOfflinePending);
 
   const [clienteEmpresa, setClienteEmpresa] = useState(initialLev?.cliente_empresa || '');
   const [clienteNombre, setClienteNombre] = useState(initialLev?.cliente_nombre || '');
@@ -48,6 +56,7 @@ export default function LevantamientoEditorModal({
   );
 
   const [savedFotos, setSavedFotos] = useState(Array.isArray(initialLev?.fotos) ? initialLev.fotos : []);
+  const [offlinePendingFiles] = useState(Array.isArray(initialLev?.pendingFiles) ? initialLev.pendingFiles : []);
   const [newFiles, setNewFiles] = useState([]);
   const [showCamera, setShowCamera] = useState(false);
 
@@ -58,6 +67,15 @@ export default function LevantamientoEditorModal({
   const [converting, setConverting] = useState(false);
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
+
+  const offlinePreviews = useMemo(
+    () =>
+      offlinePendingFiles.map((pf) => ({
+        name: pf.name,
+        url: pf.blob && String(pf.type || '').startsWith('image/') ? URL.createObjectURL(pf.blob) : null
+      })),
+    [offlinePendingFiles]
+  );
 
   const filePreviews = useMemo(
     () =>
@@ -70,11 +88,32 @@ export default function LevantamientoEditorModal({
 
   useEffect(() => {
     return () => {
-      filePreviews.forEach((p) => {
-        if (p.url) URL.revokeObjectURL(p.url);
-      });
+      offlinePreviews.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
+      filePreviews.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
     };
-  }, [filePreviews]);
+  }, [offlinePreviews, filePreviews]);
+
+  const buildPayload = () => {
+    const respEmp = empleados.find((emp) => emp.id === responsableId);
+    const respName =
+      respEmp?.nombre ||
+      (responsableId === session?.user?.id ? profile?.nombre : initialLev?.responsable_nombre) ||
+      '';
+
+    return {
+      cliente_empresa: clienteEmpresa.trim(),
+      cliente_nombre: clienteNombre.trim() || null,
+      cliente_telefono: clienteTelefono.trim() || null,
+      ubicacion: ubicacion.trim() || null,
+      tipo_trabajo: tipoTrabajo.trim() || null,
+      medidas: medidas.trim() || null,
+      materiales_sugeridos: materialesSugeridos.trim() || null,
+      notas: notas.trim() || null,
+      responsable_id: responsableId || null,
+      responsable_nombre: respName || null,
+      fotos: savedFotos
+    };
+  };
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
@@ -85,29 +124,40 @@ export default function LevantamientoEditorModal({
 
     setSaving(true);
     setError('');
-    try {
-      const respEmp = empleados.find((emp) => emp.id === responsableId);
-      const respName =
-        respEmp?.nombre ||
-        (responsableId === session?.user?.id ? profile?.nombre : initialLev?.responsable_nombre) ||
-        '';
+    const payload = buildPayload();
 
+    const saveToDevice = async () => {
+      const savedLocal = await saveOfflineLevantamiento({
+        localId: isOfflineItem ? initialLev.localId : null,
+        existingId: !isOfflineItem ? initialLev?.id || null : initialLev?.existingId || null,
+        payload,
+        newFiles
+      });
+      setNewFiles([]);
+      setOkMsg('Guardado en tu dispositivo sin internet. Se subirá solo cuando recuperes señal.');
+      onSaved?.();
+      if (e) {
+        setTimeout(() => onClose(), 900);
+      }
+      return savedLocal;
+    };
+
+    if (!navigator.onLine || isOfflineItem) {
+      try {
+        return await saveToDevice();
+      } catch (err) {
+        setError(err.message || 'No se pudo guardar localmente.');
+        return null;
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    try {
       const saved = await saveLevantamiento({
         session,
         existingId: initialLev?.id || null,
-        payload: {
-          cliente_empresa: clienteEmpresa.trim(),
-          cliente_nombre: clienteNombre.trim() || null,
-          cliente_telefono: clienteTelefono.trim() || null,
-          ubicacion: ubicacion.trim() || null,
-          tipo_trabajo: tipoTrabajo.trim() || null,
-          medidas: medidas.trim() || null,
-          materiales_sugeridos: materialesSugeridos.trim() || null,
-          notas: notas.trim() || null,
-          responsable_id: responsableId || null,
-          responsable_nombre: respName || null,
-          fotos: savedFotos
-        },
+        payload,
         newFiles
       });
 
@@ -117,6 +167,14 @@ export default function LevantamientoEditorModal({
       if (e) onClose();
       return saved;
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        try {
+          return await saveToDevice();
+        } catch (localErr) {
+          setError(localErr.message || 'Sin conexión y no se pudo guardar localmente.');
+          return null;
+        }
+      }
       setError(err.message || 'No se pudo guardar el levantamiento.');
       return null;
     } finally {
@@ -168,11 +226,15 @@ export default function LevantamientoEditorModal({
   };
 
   const handleSendToPropuesta = async () => {
+    if (!navigator.onLine) {
+      setError('Conéctate a internet para enviar esta hoja a Propuestas.');
+      return;
+    }
     setConverting(true);
     setError('');
     try {
       const current = await handleSave(null);
-      if (!current) return;
+      if (!current || current.localId) return;
       await convertLevantamientoToPropuesta({
         session,
         lev: current,
@@ -192,11 +254,15 @@ export default function LevantamientoEditorModal({
   };
 
   const handleSendToProject = async () => {
+    if (!navigator.onLine) {
+      setError('Conéctate a internet para crear un proyecto en el Tablero.');
+      return;
+    }
     setConverting(true);
     setError('');
     try {
       const current = await handleSave(null);
-      if (!current) return;
+      if (!current || current.localId) return;
       await convertLevantamientoToProject({
         session,
         lev: current,
@@ -220,7 +286,11 @@ export default function LevantamientoEditorModal({
     if (!window.confirm(`¿Eliminar la hoja de levantamiento de "${initialLev.cliente_empresa}"?`)) return;
     setSaving(true);
     try {
-      await deleteLevantamiento({ session, lev: initialLev });
+      if (isOfflineItem) {
+        await deleteOfflineLevantamiento(initialLev.localId);
+      } else {
+        await deleteLevantamiento({ session, lev: initialLev });
+      }
       onSaved?.();
       onClose();
     } catch (err) {
@@ -240,7 +310,7 @@ export default function LevantamientoEditorModal({
                 <Download size={17} />
               </button>
             )}
-            {initialLev && canDelete && (
+            {initialLev && (canDelete || isOfflineItem) && (
               <button type="button" className={`${styles.iconBtn} ${styles.danger}`} onClick={handleDelete} title="Eliminar">
                 <Trash2 size={17} />
               </button>
@@ -252,6 +322,17 @@ export default function LevantamientoEditorModal({
         </div>
 
         <form className={styles.modalBody} onSubmit={handleSave}>
+          {(!isOnline || isOfflineItem) && (
+            <div className={styles.bannerOk} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', background: 'var(--gold-soft)', borderColor: 'var(--gold-border)', color: 'var(--gold-text)' }}>
+              <WifiOff size={15} style={{ flexShrink: 0 }} />
+              <span>
+                {!isOnline
+                  ? 'Modo sin internet: la hoja y sus fotos se guardarán en tu dispositivo y se subirán solas al volver la conexión.'
+                  : 'Esta hoja está guardada localmente esperando conexión para subirse.'}
+              </span>
+            </div>
+          )}
+
           {error && <div className={styles.bannerErr}>{error}</div>}
           {okMsg && <div className={styles.bannerOk}>{okMsg}</div>}
 
@@ -373,10 +454,15 @@ export default function LevantamientoEditorModal({
               </label>
             </div>
 
-            {(savedFotos.length > 0 || filePreviews.length > 0) && (
+            {(savedFotos.length > 0 || offlinePreviews.length > 0 || filePreviews.length > 0) && (
               <div className={styles.thumbs}>
                 {savedFotos.map((f, idx) => (
                   <SignedAttachment key={`saved-${idx}`} file={f} compact />
+                ))}
+                {offlinePreviews.map((item, idx) => (
+                  <div key={`off-${idx}`} className={styles.pendingThumb} title="Guardada en dispositivo (pendiente de subir)">
+                    {item.url && <img src={item.url} alt={item.name} />}
+                  </div>
                 ))}
                 {filePreviews.map((item, idx) => (
                   <div key={`new-${idx}`} className={styles.pendingThumb}>
@@ -393,7 +479,7 @@ export default function LevantamientoEditorModal({
             )}
           </div>
 
-          {canConvert && (
+          {canConvert && isOnline && !isOfflineItem && (
             <div className={styles.convertCard}>
               <h4>Usar esta hoja directamente en Propuestas o Producción</h4>
               <div className={styles.convertRow}>
@@ -404,7 +490,7 @@ export default function LevantamientoEditorModal({
                   <option value="">Enviar a Propuestas (sin asignar o elige diseñador)</option>
                   {disenadores.map((d) => (
                     <option key={d.id} value={d.id}>
-                      Asignar a {d.nombre} ({d.cargaActiva ? `${d.cargaActiva} activos` : "Libre"})
+                      Asignar a {d.nombre} ({d.cargaActiva ? `${d.cargaActiva} activos` : 'Libre'})
                     </option>
                   ))}
                 </select>
@@ -444,7 +530,7 @@ export default function LevantamientoEditorModal({
             </button>
             <button type="submit" className={styles.btnSave} disabled={saving || converting}>
               <Save size={15} />
-              <span>{saving ? 'Guardando...' : 'Guardar hoja'}</span>
+              <span>{saving ? 'Guardando...' : !isOnline ? 'Guardar sin internet' : 'Guardar hoja'}</span>
             </button>
           </div>
         </form>

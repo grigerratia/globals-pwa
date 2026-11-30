@@ -17,6 +17,7 @@ import Cotizador from './components/Cotizador/Cotizador';
 import Dashboard from './components/Dashboard/Dashboard';
 import Legales from './components/Legales/Legales';
 import DinamoAgent from './components/Dinamo/DinamoAgent';
+import OfflineSyncBar from './components/Common/OfflineSyncBar';
 import DebugConsole from './components/DebugConsole';
 
 function LegalesRoute() {
@@ -74,6 +75,7 @@ export default function App() {
 
   return (
     <>
+      <OfflineSyncBar />
       <Routes>
         <Route
           path="/login"

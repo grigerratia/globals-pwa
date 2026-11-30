@@ -6,7 +6,9 @@ import {
   Ruler,
   MapPin,
   Camera,
-  User
+  User,
+  CloudUpload,
+  WifiOff
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
@@ -15,65 +17,117 @@ import TopHeader from '../TopHeader/TopHeader';
 import LevantamientoEditorModal from './LevantamientoEditorModal';
 import {
   LEVANTAMIENTO_ESTADOS,
-  fetchLevantamientos
+  fetchLevantamientos,
+  saveLevantamiento
 } from '../../services/levantamientosService';
 import { fetchPropuestasData } from '../../services/propuestasService';
+import {
+  listOfflineLevantamientos,
+  mapOfflineToCardItem,
+  syncPendingLevantamientos,
+  cacheOnlineLevantamientos,
+  getCachedOnlineLevantamientos,
+  cacheEmpleados,
+  getCachedEmpleados
+} from '../../utils/offlineLevantamientos';
 import { formatDateVE } from '../../utils/kanbanRules';
 import styles from './LevantamientosHub.module.scss';
 
 export default function LevantamientosHub() {
-  const { session, profile } = useAuth();
+  const { session, profile, isOnline } = useAuth();
   const rol = profile?.rol;
   const canConvert = isBoardManager(rol) || rol === ROLES.VENTAS;
   const canDeleteAdmin = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
-  const [items, setItems] = useState([]);
-  const [empleados, setEmpleados] = useState([]);
-  const [disenadoresCarga, setDisenadoresCarga] = useState([]);
+  const [onlineItems, setOnlineItems] = useState(() => getCachedOnlineLevantamientos());
+  const [offlineItems, setOfflineItems] = useState([]);
+  const [empleados, setEmpleados] = useState(() => getCachedEmpleados());
+  const [disenadores, setDisenadores] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [selectedLev, setSelectedLev] = useState(null);
   const [creatingNew, setCreatingNew] = useState(false);
 
+  const loadOffline = useCallback(async () => {
+    const pending = await listOfflineLevantamientos();
+    setOfflineItems(pending.map(mapOfflineToCardItem));
+  }, []);
+
   const loadData = useCallback(async (silent = false) => {
     try {
       if (!silent) setLoading(true);
+      await loadOffline();
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return;
+      }
+
       const [levData, propBundle] = await Promise.all([
         fetchLevantamientos(),
         fetchPropuestasData().catch(() => ({ profiles: [], disenadores: [] }))
       ]);
-      setItems(levData);
-      if (propBundle?.profiles) {
-        setEmpleados(propBundle.profiles.filter((p) => p.rol !== 'pendiente'));
+
+      setOnlineItems(levData);
+      cacheOnlineLevantamientos(levData);
+
+      if (propBundle?.profiles?.length) {
+        const activeEmps = propBundle.profiles.filter((p) => p.rol !== 'pendiente');
+        setEmpleados(activeEmps);
+        cacheEmpleados(activeEmps);
       }
       if (propBundle?.disenadores) {
-        setDisenadoresCarga(propBundle.disenadores);
+        setDisenadores(propBundle.disenadores);
       }
     } catch (err) {
-      console.error('[Levantamientos] Error cargando:', err.message);
+      console.warn('[Levantamientos] Usando caché local:', err.message);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [loadOffline]);
 
   useEffect(() => {
     loadData(false);
-    const channel = supabase
-      .channel('levantamientos_hub_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => loadData(true))
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [loadData]);
 
-  const disenadores = disenadoresCarga;
+    const onSynced = () => loadData(true);
+    const onQueue = () => loadOffline();
+    window.addEventListener('globals:levantamientos-synced', onSynced);
+    window.addEventListener('globals:offline-queue-changed', onQueue);
+
+    let channel = null;
+    if (isOnline) {
+      channel = supabase
+        .channel('levantamientos_hub_realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => loadData(true))
+        .subscribe();
+    }
+
+    return () => {
+      window.removeEventListener('globals:levantamientos-synced', onSynced);
+      window.removeEventListener('globals:offline-queue-changed', onQueue);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [loadData, loadOffline, isOnline]);
+
+  const handleManualSync = async () => {
+    if (!isOnline || syncing) return;
+    setSyncing(true);
+    try {
+      await syncPendingLevantamientos(session, saveLevantamiento);
+      await loadData(true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const items = useMemo(() => [...offlineItems, ...onlineItems], [offlineItems, onlineItems]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
-      if (statusFilter !== 'todos' && item.estado !== statusFilter) return false;
+      if (statusFilter === 'offline' && !item.isOfflinePending) return false;
+      if (statusFilter !== 'todos' && statusFilter !== 'offline' && item.estado !== statusFilter) return false;
       if (!q) return true;
       const haystack = [
         item.cliente_empresa,
@@ -102,10 +156,19 @@ export default function LevantamientosHub() {
             <span>Hojas de Levantamiento</span>
           </h1>
 
-          <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
-            <Plus size={17} />
-            <span>Nuevo levantamiento</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {offlineItems.length > 0 && isOnline && (
+              <button type="button" className={styles.btnGhost} onClick={handleManualSync} disabled={syncing}>
+                <CloudUpload size={15} />
+                <span>{syncing ? 'Subiendo...' : `Subir pendientes (${offlineItems.length})`}</span>
+              </button>
+            )}
+
+            <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
+              <Plus size={17} />
+              <span>Nuevo levantamiento</span>
+            </button>
+          </div>
         </div>
 
         <div className={styles.toolbar}>
@@ -122,6 +185,7 @@ export default function LevantamientosHub() {
           <div className={styles.filterRow}>
             {[
               { key: 'todos', label: `Todos (${items.length})` },
+              ...(offlineItems.length > 0 ? [{ key: 'offline', label: `Por subir (${offlineItems.length})` }] : []),
               { key: 'pendiente', label: 'Disponibles' },
               { key: 'en_propuesta', label: 'En propuesta' },
               { key: 'en_proyecto', label: 'En proyecto' }
@@ -138,7 +202,7 @@ export default function LevantamientosHub() {
           </div>
         </div>
 
-        {loading ? (
+        {loading && items.length === 0 ? (
           <div className={styles.emptyState}>
             <p>Cargando hojas de levantamiento...</p>
           </div>
@@ -148,20 +212,30 @@ export default function LevantamientosHub() {
             <p>
               {search
                 ? 'No hay hojas que coincidan con tu búsqueda.'
-                : 'Aún no hay hojas de levantamiento. Crea la primera para usarla en Propuestas o Proyectos.'}
+                : 'Aún no hay hojas de levantamiento. Crea la primera (funciona incluso sin internet).'}
             </p>
           </div>
         ) : (
           <div className={styles.grid}>
             {filtered.map((lev) => {
-              const est = LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
-              const fotosCount = Array.isArray(lev.fotos) ? lev.fotos.length : 0;
+              const est = lev.isOfflinePending
+                ? { label: 'Por subir (Offline)', color: '#C46F00', bg: '#FFF7EB' }
+                : LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
+              const fotosCount =
+                (Array.isArray(lev.fotos) ? lev.fotos.length : 0) +
+                (Array.isArray(lev.pendingFiles) ? lev.pendingFiles.length : 0);
 
               return (
-                <article key={lev.id} className={styles.card} onClick={() => setSelectedLev(lev)}>
+                <article
+                  key={lev.id}
+                  className={styles.card}
+                  style={lev.isOfflinePending ? { borderStyle: 'dashed', borderColor: 'var(--gold-luxury)' } : undefined}
+                  onClick={() => setSelectedLev(lev)}
+                >
                   <div className={styles.cardHead}>
                     <h3>{lev.cliente_empresa}</h3>
                     <span className={styles.statusPill} style={{ color: est.color, backgroundColor: est.bg }}>
+                      {lev.isOfflinePending && <WifiOff size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} />}
                       {est.label}
                     </span>
                   </div>
@@ -212,6 +286,7 @@ export default function LevantamientosHub() {
           initialLev={selectedLev}
           empleados={empleados}
           disenadores={disenadores}
+          isOnline={isOnline}
           canConvert={canConvert}
           canDelete={canDeleteAdmin || (selectedLev && selectedLev.creado_por === session?.user?.id)}
           onClose={() => {
