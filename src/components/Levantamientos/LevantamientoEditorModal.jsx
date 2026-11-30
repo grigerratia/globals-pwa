@@ -1,0 +1,462 @@
+import { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import jsPDF from 'jspdf';
+import {
+  X,
+  Save,
+  Camera,
+  Upload,
+  Download,
+  Trash2,
+  Palette,
+  Rocket
+} from 'lucide-react';
+import {
+  saveLevantamiento,
+  deleteLevantamiento,
+  convertLevantamientoToPropuesta,
+  convertLevantamientoToProject
+} from '../../services/levantamientosService';
+import { SignedAttachment } from '../Propuestas/SignedMedia';
+import CameraCaptureModal from '../Common/CameraCaptureModal';
+import { formatDateTimeVE } from '../../utils/kanbanRules';
+import styles from './LevantamientosHub.module.scss';
+
+export default function LevantamientoEditorModal({
+  session,
+  profile,
+  initialLev = null,
+  empleados = [],
+  disenadores = [],
+  canConvert = true,
+  canDelete = false,
+  onClose,
+  onSaved
+}) {
+  const navigate = useNavigate();
+
+  const [clienteEmpresa, setClienteEmpresa] = useState(initialLev?.cliente_empresa || '');
+  const [clienteNombre, setClienteNombre] = useState(initialLev?.cliente_nombre || '');
+  const [clienteTelefono, setClienteTelefono] = useState(initialLev?.cliente_telefono || '');
+  const [ubicacion, setUbicacion] = useState(initialLev?.ubicacion || '');
+  const [tipoTrabajo, setTipoTrabajo] = useState(initialLev?.tipo_trabajo || '');
+  const [medidas, setMedidas] = useState(initialLev?.medidas || '');
+  const [materialesSugeridos, setMaterialesSugeridos] = useState(initialLev?.materiales_sugeridos || '');
+  const [notas, setNotas] = useState(initialLev?.notas || '');
+  const [responsableId, setResponsableId] = useState(
+    initialLev?.responsable_id || session?.user?.id || ''
+  );
+
+  const [savedFotos, setSavedFotos] = useState(Array.isArray(initialLev?.fotos) ? initialLev.fotos : []);
+  const [newFiles, setNewFiles] = useState([]);
+  const [showCamera, setShowCamera] = useState(false);
+
+  const [selectedDisenadorId, setSelectedDisenadorId] = useState('');
+  const [columnaDestino, setColumnaDestino] = useState('Levantamiento Técnico');
+
+  const [saving, setSaving] = useState(false);
+  const [converting, setConverting] = useState(false);
+  const [error, setError] = useState('');
+  const [okMsg, setOkMsg] = useState('');
+
+  const filePreviews = useMemo(
+    () =>
+      newFiles.map((f) => ({
+        file: f,
+        url: f.type?.startsWith('image/') ? URL.createObjectURL(f) : null
+      })),
+    [newFiles]
+  );
+
+  useEffect(() => {
+    return () => {
+      filePreviews.forEach((p) => {
+        if (p.url) URL.revokeObjectURL(p.url);
+      });
+    };
+  }, [filePreviews]);
+
+  const handleSave = async (e) => {
+    if (e) e.preventDefault();
+    if (!clienteEmpresa.trim()) {
+      setError('El nombre de la empresa o cliente es obligatorio.');
+      return null;
+    }
+
+    setSaving(true);
+    setError('');
+    try {
+      const respEmp = empleados.find((emp) => emp.id === responsableId);
+      const respName =
+        respEmp?.nombre ||
+        (responsableId === session?.user?.id ? profile?.nombre : initialLev?.responsable_nombre) ||
+        '';
+
+      const saved = await saveLevantamiento({
+        session,
+        existingId: initialLev?.id || null,
+        payload: {
+          cliente_empresa: clienteEmpresa.trim(),
+          cliente_nombre: clienteNombre.trim() || null,
+          cliente_telefono: clienteTelefono.trim() || null,
+          ubicacion: ubicacion.trim() || null,
+          tipo_trabajo: tipoTrabajo.trim() || null,
+          medidas: medidas.trim() || null,
+          materiales_sugeridos: materialesSugeridos.trim() || null,
+          notas: notas.trim() || null,
+          responsable_id: responsableId || null,
+          responsable_nombre: respName || null,
+          fotos: savedFotos
+        },
+        newFiles
+      });
+
+      setNewFiles([]);
+      setSavedFotos(Array.isArray(saved.fotos) ? saved.fotos : []);
+      onSaved?.(saved);
+      if (e) onClose();
+      return saved;
+    } catch (err) {
+      setError(err.message || 'No se pudo guardar el levantamiento.');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportPDF = () => {
+    const doc = new jsPDF();
+    let y = 20;
+
+    doc.setFontSize(17);
+    doc.setFont('helvetica', 'bold');
+    doc.text('HOJA DE LEVANTAMIENTO TÉCNICO', 105, y, { align: 'center' });
+    y += 12;
+
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    const lines = [
+      ['Cliente / Empresa:', clienteEmpresa || '—'],
+      ['Contacto:', clienteNombre || '—'],
+      ['Teléfono:', clienteTelefono || '—'],
+      ['Ubicación:', ubicacion || '—'],
+      ['Trabajo / Pieza:', tipoTrabajo || '—'],
+      ['Medidas:', medidas || '—'],
+      ['Materiales sugeridos:', materialesSugeridos || '—'],
+      ['Responsable:', empleados.find((e) => e.id === responsableId)?.nombre || initialLev?.responsable_nombre || '—'],
+      ['Fecha:', formatDateTimeVE(initialLev?.created_at || new Date().toISOString())]
+    ];
+
+    for (const [label, val] of lines) {
+      doc.setFont('helvetica', 'bold');
+      doc.text(label, 16, y);
+      doc.setFont('helvetica', 'normal');
+      const wrapped = doc.splitTextToSize(String(val), 130);
+      doc.text(wrapped, 62, y);
+      y += Math.max(7, wrapped.length * 5.5 + 1.5);
+    }
+
+    y += 4;
+    doc.setFont('helvetica', 'bold');
+    doc.text('Observaciones y detalles en sitio:', 16, y);
+    y += 6;
+    doc.setFont('helvetica', 'normal');
+    const noteLines = doc.splitTextToSize(notas || 'Sin observaciones adicionales.', 178);
+    doc.text(noteLines, 16, y);
+
+    doc.save(`Levantamiento_${(clienteEmpresa || 'Global').replace(/\s+/g, '_')}.pdf`);
+  };
+
+  const handleSendToPropuesta = async () => {
+    setConverting(true);
+    setError('');
+    try {
+      const current = await handleSave(null);
+      if (!current) return;
+      await convertLevantamientoToPropuesta({
+        session,
+        lev: current,
+        disenadorId: selectedDisenadorId || null
+      });
+      setOkMsg('Enviado a Propuestas de Diseño.');
+      onSaved?.();
+      setTimeout(() => {
+        onClose();
+        navigate('/propuestas');
+      }, 650);
+    } catch (err) {
+      setError(err.message || 'No se pudo enviar a Propuestas.');
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleSendToProject = async () => {
+    setConverting(true);
+    setError('');
+    try {
+      const current = await handleSave(null);
+      if (!current) return;
+      await convertLevantamientoToProject({
+        session,
+        lev: current,
+        columnaDestino
+      });
+      setOkMsg('Proyecto creado en el Tablero.');
+      onSaved?.();
+      setTimeout(() => {
+        onClose();
+        navigate('/tablero');
+      }, 650);
+    } catch (err) {
+      setError(err.message || 'No se pudo crear el proyecto.');
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!initialLev?.id) return;
+    if (!window.confirm(`¿Eliminar la hoja de levantamiento de "${initialLev.cliente_empresa}"?`)) return;
+    setSaving(true);
+    try {
+      await deleteLevantamiento({ session, lev: initialLev });
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      setError(err.message || 'No se pudo eliminar.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={styles.overlay} onClick={onClose}>
+      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <div className={styles.modalHead}>
+          <h2>{initialLev ? 'Hoja de Levantamiento' : 'Nuevo Levantamiento en Sitio'}</h2>
+          <div className={styles.headActions}>
+            {clienteEmpresa && (
+              <button type="button" className={styles.iconBtn} onClick={handleExportPDF} title="Exportar PDF">
+                <Download size={17} />
+              </button>
+            )}
+            {initialLev && canDelete && (
+              <button type="button" className={`${styles.iconBtn} ${styles.danger}`} onClick={handleDelete} title="Eliminar">
+                <Trash2 size={17} />
+              </button>
+            )}
+            <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="Cerrar">
+              <X size={19} />
+            </button>
+          </div>
+        </div>
+
+        <form className={styles.modalBody} onSubmit={handleSave}>
+          {error && <div className={styles.bannerErr}>{error}</div>}
+          {okMsg && <div className={styles.bannerOk}>{okMsg}</div>}
+
+          <div className={styles.formGrid}>
+            <div className={styles.field}>
+              <label>Cliente / Empresa *</label>
+              <input
+                type="text"
+                value={clienteEmpresa}
+                onChange={(e) => setClienteEmpresa(e.target.value)}
+                placeholder="Ej. Ferretería Central"
+                required
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Tipo de trabajo / pieza</label>
+              <input
+                type="text"
+                value={tipoTrabajo}
+                onChange={(e) => setTipoTrabajo(e.target.value)}
+                placeholder="Ej. Corpóreo iluminado / Valla"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Medidas tomadas</label>
+              <input
+                type="text"
+                value={medidas}
+                onChange={(e) => setMedidas(e.target.value)}
+                placeholder="Ej. 3.20m x 1.10m · Altura 4m"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Ubicación / Fachada</label>
+              <input
+                type="text"
+                value={ubicacion}
+                onChange={(e) => setUbicacion(e.target.value)}
+                placeholder="Ej. Av. Bermúdez, fachada exterior"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Contacto</label>
+              <input
+                type="text"
+                value={clienteNombre}
+                onChange={(e) => setClienteNombre(e.target.value)}
+                placeholder="Persona de contacto"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Teléfono</label>
+              <input
+                type="tel"
+                value={clienteTelefono}
+                onChange={(e) => setClienteTelefono(e.target.value)}
+                placeholder="0414-0000000"
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label>Responsable del levantamiento</label>
+              <select value={responsableId} onChange={(e) => setResponsableId(e.target.value)}>
+                <option value="">Seleccionar responsable...</option>
+                {empleados.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.nombre || emp.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.field}>
+              <label>Materiales sugeridos</label>
+              <input
+                type="text"
+                value={materialesSugeridos}
+                onChange={(e) => setMaterialesSugeridos(e.target.value)}
+                placeholder="Ej. Acrílico 3mm, LED, tubo 1x1"
+              />
+            </div>
+
+            <div className={`${styles.field} ${styles.full}`}>
+              <label>Observaciones técnicas (corriente, anclaje, iluminación, acceso)</label>
+              <textarea
+                rows={3}
+                value={notas}
+                onChange={(e) => setNotas(e.target.value)}
+                placeholder="Anota cualquier detalle clave para diseño e instalación..."
+              />
+            </div>
+          </div>
+
+          <div className={styles.photoSection}>
+            <div className={styles.photoActions}>
+              <button type="button" className={styles.photoBtn} onClick={() => setShowCamera(true)}>
+                <Camera size={15} />
+                <span>Tomar foto en sitio</span>
+              </button>
+
+              <label className={styles.photoBtn}>
+                <Upload size={15} />
+                <span>Subir fotos / planos</span>
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,application/pdf"
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files || []);
+                    if (picked.length) setNewFiles((prev) => [...prev, ...picked].slice(0, 10));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {(savedFotos.length > 0 || filePreviews.length > 0) && (
+              <div className={styles.thumbs}>
+                {savedFotos.map((f, idx) => (
+                  <SignedAttachment key={`saved-${idx}`} file={f} compact />
+                ))}
+                {filePreviews.map((item, idx) => (
+                  <div key={`new-${idx}`} className={styles.pendingThumb}>
+                    {item.url && <img src={item.url} alt="" />}
+                    <button
+                      type="button"
+                      onClick={() => setNewFiles((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {canConvert && (
+            <div className={styles.convertCard}>
+              <h4>Usar esta hoja directamente en Propuestas o Producción</h4>
+              <div className={styles.convertRow}>
+                <select
+                  value={selectedDisenadorId}
+                  onChange={(e) => setSelectedDisenadorId(e.target.value)}
+                >
+                  <option value="">Enviar a Propuestas (sin asignar o elige diseñador)</option>
+                  {disenadores.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Asignar a {d.nombre} ({d.cargaActiva ? `${d.cargaActiva} activos` : "Libre"})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={styles.btnConvertProp}
+                  onClick={handleSendToPropuesta}
+                  disabled={saving || converting}
+                >
+                  <Palette size={15} />
+                  <span>{converting ? 'Enviando...' : 'Enviar a Propuesta'}</span>
+                </button>
+              </div>
+
+              <div className={styles.convertRow}>
+                <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
+                  <option value="Levantamiento Técnico">Tablero: Levantamiento Técnico</option>
+                  <option value="Diseño y Aprobación">Tablero: Diseño y Aprobación</option>
+                  <option value="Logística y Materiales">Tablero: Logística y Materiales</option>
+                </select>
+                <button
+                  type="button"
+                  className={styles.btnConvertProy}
+                  onClick={handleSendToProject}
+                  disabled={saving || converting}
+                >
+                  <Rocket size={15} />
+                  <span>{converting ? 'Creando...' : 'Crear Proyecto'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className={styles.modalFoot}>
+            <button type="button" className={styles.btnGhost} onClick={onClose}>
+              Cancelar
+            </button>
+            <button type="submit" className={styles.btnSave} disabled={saving || converting}>
+              <Save size={15} />
+              <span>{saving ? 'Guardando...' : 'Guardar hoja'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {showCamera && (
+        <CameraCaptureModal
+          title="Foto del levantamiento"
+          onCapture={(file) => setNewFiles((prev) => [...prev, file].slice(0, 10))}
+          onClose={() => setShowCamera(false)}
+        />
+      )}
+    </div>
+  );
+}

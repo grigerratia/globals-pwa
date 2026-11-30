@@ -1,140 +1,225 @@
 .column {
-  background-color: var(--bg-column);
-  border-radius: var(--radius-lg);
-  /* El secreto del diseño móvil: ocupa el 85% de la pantalla para dejar asomar la siguiente */
-  width: 85vw;
-  max-width: 320px;
-  min-width: 290px;
-  height: max-content;
-  
+  flex-shrink: 0;
+  width: 320px;
+  max-height: calc(100vh - 175px);
+  background: var(--col-body, var(--bg-subtle));
+  border: 1px solid var(--col-border, var(--border-subtle));
+  border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
-  
-  /* Comportamiento de imán al hacer scroll en móvil */
-  box-shadow: var(--shadow-sm);
-  transition: background-color 0.2s ease;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover {
+    border-color: var(--col-accent, var(--gold-luxury));
+  }
+
+  @media (max-width: 640px) {
+    width: 88vw;
+    max-width: 350px;
+  }
+}
+
+.columnDragging { opacity: 0.45; }
+.columnOverlay {
+  border-color: var(--col-accent, var(--gold-luxury));
+  box-shadow: var(--shadow-md);
 }
 
 .header {
+  padding: 0.72rem 0.85rem;
+  background: var(--col-head, #2563EB);
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 1rem 1rem 0.75rem 1rem;
-  /* Pegajoso para que al hacer scroll siga viéndose (opcional) */
-  position: sticky;
-  top: 0;
-  background-color: inherit;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  z-index: 10;
+  justify-content: space-between;
+  gap: 0.45rem;
+  color: #FFFFFF;
+}
+
+.headerDraggable {
+  cursor: grab;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1;
 }
 
 .titulo {
   margin: 0;
-  font-size: 0.95rem;
+  padding: 0;
+  font-size: 1.02rem;
   font-weight: 600;
-  color: var(--text-main);
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+
+  @media (max-width: 640px) {
+    font-size: 1.12rem;
+  }
+}
+
+.inlineEditForm {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: 0;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 0.45rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.18);
+    color: #FFFFFF;
+    font-size: 0.94rem;
+    font-weight: 600;
+    outline: none;
+
+    &::placeholder { color: rgba(255, 255, 255, 0.7); }
+    &:focus {
+      background: rgba(255, 255, 255, 0.26);
+      border-color: #FFFFFF;
+    }
+  }
 }
 
 .contador {
-  background: rgba(9, 30, 66, 0.08);
-  padding: 0.15rem 0.6rem;
-  border-radius: 12px;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  color: var(--text-muted);
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.22);
+  padding: 0.1rem 0.46rem;
+  border-radius: var(--radius-xs);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
-.settingsBtn {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: 0.2rem;
-  border-radius: 3px;
+.headerActions {
   display: flex;
   align-items: center;
+  gap: 0.15rem;
+  color: rgba(255, 255, 255, 0.8);
+  flex-shrink: 0;
+}
+
+.headerIconBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  
+  cursor: pointer;
+
   &:hover {
-    background: rgba(9, 30, 66, 0.08);
-    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.2);
+    color: #FFFFFF;
+  }
+}
+
+.deleteConfirmBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  background: var(--danger-bg);
+  border-bottom: 1px solid var(--danger-border);
+  font-size: 0.78rem;
+  color: var(--danger);
+
+  div {
+    display: flex;
+    gap: 0.3rem;
+  }
+
+  button {
+    height: 24px;
+    padding: 0 0.5rem;
+    border-radius: var(--radius-xs);
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--danger-border);
+    background: #FFFFFF;
+    color: var(--ink-primary);
+
+    &:first-child {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #FFFFFF;
+    }
   }
 }
 
 .listaTarjetas {
-  padding: 0.25rem 0.75rem;
+  padding: 0.65rem 0.65rem 0.45rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.58rem;
   overflow-y: auto;
-  flex-grow: 1;
-  padding-bottom: 2rem;
-  min-height: 50px; /* Para que siempre haya espacio para arrastrar */
-  
-  /* Scrollbar estético dentro de la columna */
-  scrollbar-width: thin;
-  scrollbar-color: rgba(9, 30, 66, 0.15) transparent;
-  &::-webkit-scrollbar {
-    width: 6px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: rgba(9,30,66,0.15);
-    border-radius: 3px;
-  }
+  flex: 1;
+}
+
+.columnFooter {
+  padding: 0.35rem 0.65rem 0.65rem 0.65rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .botonAgregar {
   flex: 1;
-  margin: 0.5rem 0.75rem 0.75rem 0.75rem;
-  padding: 0.6rem 0.75rem;
-  background: transparent;
+  height: 36px;
+  border-radius: var(--radius-sm);
   border: none;
-  text-align: left;
-  color: var(--text-muted);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.86rem;
   font-weight: 500;
-  font-size: 0.9rem;
-  cursor: pointer;
-  border-radius: var(--radius-md);
-  transition: background-color 0.2s, color 0.2s;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  
+  justify-content: flex-start;
+  padding: 0 0.55rem;
+  gap: 0.38rem;
+  cursor: pointer;
+
+  svg { color: var(--gold-luxury); }
+
   &:hover {
-    background-color: rgba(9, 30, 66, 0.08);
-    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--ink-primary);
   }
-  
-  &:active { background-color: rgba(9, 30, 66, 0.12); }
-}
-
-.columnActiva {
-  background-color: #e4e6ea;
-  box-shadow: inset 0 0 0 2px var(--accent-color);
-}.columnDragging { opacity: 0.4; } .columnOverlay { opacity: 0.95; transform: rotate(2deg) scale(1.02); cursor: grabbing; box-shadow: var(--shadow-md); }
-
-.columnFooter {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
 }
 
 .botonBot {
-  background: transparent;
-  color: #c026d3;
-  border: none;
-  border-radius: 8px;
-  padding: 0.5rem;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gold-border);
+  background: var(--bg-surface);
+  color: var(--gold-luxury);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  transition: all 0.2s ease;
-  
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+
   &:hover {
-    background: #fae8ff;
-    color: #a21caf;
-    border-color: #e879f9;
+    border-color: var(--gold-luxury);
+    background: var(--gold-soft);
   }
 }

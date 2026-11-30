@@ -1,0 +1,93 @@
+:root {
+  /* Lienzo y superficies claras (Ayu Light) */
+  --bg-canvas: #FAFAFA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F5F7;
+  --bg-hover: #ECEEF2;
+
+  /* Líneas divisorias finas */
+  --border-subtle: #E7E9EE;
+  --border-strong: #D3D7DF;
+
+  /* Tinta gris pizarra (sin negro intenso, legible en móvil y escritorio) */
+  --ink-primary: #4C5664;
+  --ink-secondary: #6E7885;
+  --ink-muted: #939CA8;
+
+  /* Ámbar dorado Ayu Light (#F29718) */
+  --gold-luxury: #F29718;
+  --gold-hover: #DC830A;
+  --gold-light: #FFD082;
+  --gold: #F29718;
+  --gold-text: #C46F00;
+  --gold-soft: #FFF7EB;
+  --gold-border: #FAD59B;
+  --gold-gradient: linear-gradient(90deg, #FFB547 0%, #F29718 50%, #FFB547 100%);
+
+  /* Alias Ayu */
+  --ayu-gold: #F29718;
+  --ayu-gold-strong: #DC830A;
+  --ayu-gold-soft: #FFF7EB;
+  --ayu-gold-border: #FAD59B;
+
+  /* Azul y verde operativos */
+  --brand-blue: #2563EB;
+  --brand-blue-hover: #1D4ED8;
+  --brand-blue-soft: #EFF5FF;
+  --brand-blue-border: #C7DCFE;
+
+  --brand-green: #1E9453;
+  --brand-green-hover: #177B44;
+  --brand-green-soft: #EDF9F2;
+
+  /* Estados */
+  --danger: #D64545;
+  --danger-bg: #FEF2F2;
+  --danger-border: #FECACA;
+  --warn: #C46F00;
+  --warn-bg: #FFF7EB;
+  --warn-border: #FAD59B;
+  --success: #1E874B;
+  --success-bg: #EDF9F2;
+  --success-border: #BBE8CC;
+
+  /* Geometría */
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+
+  /* Sombras sutiles */
+  --shadow-xs: 0 1px 2px rgba(76, 86, 100, 0.05);
+  --shadow-sm: 0 4px 12px rgba(76, 86, 100, 0.08);
+  --shadow-md: 0 14px 30px rgba(76, 86, 100, 0.14);
+
+  --text-light: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, strong, b {
+  color: var(--ink-primary);
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+svg.lucide {
+  stroke-width: 1.45;
+}

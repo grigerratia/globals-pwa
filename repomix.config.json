@@ -1,0 +1,27 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "output": {
+    "filePath": "repomix-globals-pwa.md",
+    "style": "markdown",
+    "topFilesLength": 20
+  },
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "pnpm-lock.yaml",
+      ".env",
+      ".env.*",
+      "fix_*.cjs",
+      "patch_*.cjs",
+      "scratch/**",
+      "test.js",
+      "test2.js",
+      "**/*.svg",
+      "repomix-*.md"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}

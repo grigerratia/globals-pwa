@@ -1,0 +1,632 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Info,
+  MoreVertical,
+  Trash2,
+  Check,
+  RotateCcw,
+  Rocket,
+  User,
+  Clock,
+  MapPin,
+  Phone,
+  Ruler,
+  MessageSquare,
+  Layers,
+  X,
+  XCircle,
+  Eye,
+  ExternalLink,
+  Pencil,
+  Flame
+} from 'lucide-react';
+import { SignedAudio, SignedAttachment } from './SignedMedia';
+import VoiceNoteRecorder from './VoiceNoteRecorder';
+import CameraCaptureModal from '../Common/CameraCaptureModal';
+import PropuestaChatPane from './PropuestaChatPane';
+import { formatDateTimeVE } from '../../utils/kanbanRules';
+import { getPresetDatetime } from './usePropuestaRoom';
+import styles from './PropuestaDetailModal.module.scss';
+
+export default function RequesterPropuestaModal({
+  room,
+  initialOpenAssign = false,
+  disenadores = [],
+  onClose
+}) {
+  const navigate = useNavigate();
+  const {
+    propuesta,
+    mensajes,
+    versiones,
+    est,
+    isClosed,
+    isApprover,
+    canDelete,
+    error,
+    setError,
+    // Revisión
+    changesVersionId,
+    setChangesVersionId,
+    changesComment,
+    setChangesComment,
+    changesVoice,
+    setChangesVoice,
+    reviewingId,
+    handleQuickApprove,
+    handleSubmitChanges,
+    // Editor
+    isEditing,
+    setIsEditing,
+    editEmpresa,
+    setEditEmpresa,
+    editTitulo,
+    setEditTitulo,
+    editFecha,
+    setEditFecha,
+    editUrgente,
+    setEditUrgente,
+    editDesc,
+    setEditDesc,
+    editMedidas,
+    setEditMedidas,
+    savingEdit,
+    startEditing,
+    handleSaveEdit,
+    // Acciones
+    columnaDestino,
+    setColumnaDestino,
+    actionLoading,
+    handleReassignDesigner,
+    handleMarkState,
+    handleConvertToProject,
+    handleDelete,
+    setChatFiles
+  } = room;
+
+  const hasPendingReview = versiones.some((v) => v.estado_revision === 'pendiente');
+  const [mobileTab, setMobileTab] = useState(
+    hasPendingReview || ['aprobado_interno', 'presentado_cliente', 'convertido_proyecto'].includes(propuesta.estado)
+      ? 'versiones'
+      : 'chat'
+  );
+  const [showInfo, setShowInfo] = useState(false);
+  const [showAssignPanel, setShowAssignPanel] = useState(Boolean(initialOpenAssign));
+  const [showMenu, setShowMenu] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  const lev = propuesta.hoja_levantamiento || {};
+  const refs = Array.isArray(propuesta.archivos_referencia) ? propuesta.archivos_referencia : [];
+  const hasMenuOptions = (isApprover && !isClosed) || canDelete;
+
+  return (
+    <div className={styles.overlay} onClick={onClose}>
+      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        {/* Header del Solicitante / Comercial */}
+        <header className={styles.header}>
+          <button type="button" className={styles.iconBtn} onClick={onClose} title="Volver">
+            <ArrowLeft size={21} />
+          </button>
+
+          <div
+            className={styles.headerTitleWrap}
+            onClick={() => setShowInfo((v) => !v)}
+            style={{ cursor: 'pointer' }}
+          >
+            <h2>{propuesta.cliente_empresa}</h2>
+            <div className={styles.headerSub}>
+              <span className={styles.statusDot} style={{ color: est.color, backgroundColor: est.bg }}>
+                {est.label}
+              </span>
+              <span>{propuesta.titulo}</span>
+            </div>
+          </div>
+
+          <div className={styles.headerRight}>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${showInfo ? styles.activeIcon : ''}`}
+              onClick={() => {
+                setShowInfo((v) => !v);
+                if (showInfo) setIsEditing(false);
+              }}
+              title="Brief, medidas y fotos"
+            >
+              <Info size={19} />
+              {refs.length > 0 && <span className={styles.dotCount}>{refs.length}</span>}
+            </button>
+
+            {hasMenuOptions && (
+              <>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  onClick={() => setShowMenu((v) => !v)}
+                  title="Opciones"
+                >
+                  <MoreVertical size={19} />
+                </button>
+
+                {showMenu && (
+                  <>
+                    <div className={styles.menuBackdrop} onClick={() => setShowMenu(false)} />
+                    <div className={styles.menuDropdown}>
+                      {isApprover && !isClosed && (
+                        <>
+                          <button
+                            type="button"
+                            className={styles.menuItem}
+                            onClick={() => {
+                              setShowMenu(false);
+                              setShowInfo(true);
+                              startEditing();
+                            }}
+                          >
+                            <Pencil size={15} /> Editar brief / plazo
+                          </button>
+
+                          <button
+                            type="button"
+                            className={styles.menuItem}
+                            onClick={() => {
+                              setShowMenu(false);
+                              setShowAssignPanel(true);
+                            }}
+                          >
+                            <User size={15} /> {propuesta.disenador_id ? 'Cambiar diseñador' : 'Asignar diseñador'}
+                          </button>
+
+                          {propuesta.estado === 'aprobado_interno' && (
+                            <button
+                              type="button"
+                              className={styles.menuItem}
+                              onClick={() => {
+                                setShowMenu(false);
+                                handleMarkState('presentado_cliente', 'Marcó propuesta presentada al cliente');
+                              }}
+                              disabled={actionLoading}
+                            >
+                              <Eye size={15} /> Presentada al cliente
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className={styles.menuItem}
+                            onClick={() => {
+                              setShowMenu(false);
+                              handleMarkState('rechazado_cliente', 'Marcó propuesta no aprobada');
+                            }}
+                            disabled={actionLoading}
+                          >
+                            <XCircle size={15} /> Cliente no aprobó
+                          </button>
+                        </>
+                      )}
+
+                      {canDelete && (
+                        <>
+                          {isApprover && !isClosed && <div className={styles.menuDivider} />}
+                          <button
+                            type="button"
+                            className={`${styles.menuItem} ${styles.danger}`}
+                            onClick={() => {
+                              setShowMenu(false);
+                              handleDelete();
+                            }}
+                            disabled={actionLoading}
+                          >
+                            <Trash2 size={15} /> Eliminar propuesta
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </header>
+
+        {/* Barra de diseñador asignado con acceso de 1 clic */}
+        <div className={styles.designerQuickBar}>
+          <button
+            type="button"
+            className={`${styles.designerQuickBtn} ${!propuesta.disenador_id ? styles.unassigned : ''}`}
+            onClick={() => isApprover && !isClosed && setShowAssignPanel((v) => !v)}
+            disabled={!isApprover || isClosed}
+          >
+            <User size={14} />
+            <span>
+              {propuesta.disenador?.nombre
+                ? `Diseñador: ${propuesta.disenador.nombre}`
+                : isApprover
+                ? 'Sin diseñador · Asignar ahora'
+                : 'Sin diseñador asignado'}
+            </span>
+          </button>
+
+          {lev.medidas && (
+            <span className={styles.infoChip} style={{ marginLeft: 'auto' }}>
+              <Ruler size={13} /> {lev.medidas}
+            </span>
+          )}
+        </div>
+
+        {/* Panel selector de diseñador con carga actual */}
+        {showAssignPanel && isApprover && !isClosed && (
+          <div className={styles.assignPanel}>
+            <div className={styles.assignPanelHead}>
+              <span>Elige un diseñador (carga activa)</span>
+              <button type="button" onClick={() => setShowAssignPanel(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            {disenadores.length === 0 ? (
+              <div className={styles.emptyHint} style={{ padding: '0.5rem 0' }}>
+                No hay diseñadores registrados en Equipo todavía.
+              </div>
+            ) : (
+              <div className={styles.assignList}>
+                {disenadores.map((d) => {
+                  const isCurrent = d.id === propuesta.disenador_id;
+                  const carga = d.cargaActiva || 0;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={`${styles.assignOption} ${isCurrent ? styles.current : ''}`}
+                      onClick={async () => {
+                        await handleReassignDesigner(d.id);
+                        setShowAssignPanel(false);
+                      }}
+                      disabled={actionLoading}
+                    >
+                      <span>{d.nombre}</span>
+                      <span className={`${styles.loadTag} ${carga === 0 ? styles.free : ''}`}>
+                        {carga === 0 ? 'Libre' : `${carga} activa${carga > 1 ? 's' : ''}`}
+                      </span>
+                    </button>
+                  );
+                })}
+                {propuesta.disenador_id && (
+                  <button
+                    type="button"
+                    className={styles.assignOption}
+                    onClick={async () => {
+                      await handleReassignDesigner(null);
+                      setShowAssignPanel(false);
+                    }}
+                    disabled={actionLoading}
+                  >
+                    Quitar asignación
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Drawer de Brief y Edición */}
+        {showInfo && (
+          <div className={styles.infoDrawer}>
+            {isEditing ? (
+              <form className={styles.editForm} onSubmit={handleSaveEdit}>
+                <input
+                  type="text"
+                  value={editEmpresa}
+                  onChange={(e) => setEditEmpresa(e.target.value)}
+                  placeholder="Cliente / Empresa"
+                  disabled={savingEdit}
+                />
+                <input
+                  type="text"
+                  value={editTitulo}
+                  onChange={(e) => setEditTitulo(e.target.value)}
+                  placeholder="Trabajo a diseñar"
+                  disabled={savingEdit}
+                />
+                <input
+                  type="text"
+                  value={editMedidas}
+                  onChange={(e) => setEditMedidas(e.target.value)}
+                  placeholder="Medidas aproximadas (ej. 2.40m x 1.20m)"
+                  disabled={savingEdit}
+                />
+                <textarea
+                  rows={2}
+                  value={editDesc}
+                  onChange={(e) => setEditDesc(e.target.value)}
+                  placeholder="Indicaciones o notas..."
+                  disabled={savingEdit}
+                />
+                <div className={styles.editChipsRow}>
+                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(0))}>
+                    Hoy
+                  </button>
+                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(1))}>
+                    Mañana
+                  </button>
+                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(2))}>
+                    En 2 días
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.editChip} ${editUrgente ? styles.urgentActive : ''}`}
+                    onClick={() => setEditUrgente((u) => !u)}
+                  >
+                    <Flame size={13} /> Urgente
+                  </button>
+                </div>
+                <input
+                  type="datetime-local"
+                  value={editFecha}
+                  onChange={(e) => setEditFecha(e.target.value)}
+                  disabled={savingEdit}
+                />
+                <div className={styles.uploadActions}>
+                  <button type="button" className={styles.btnGhost} onClick={() => setIsEditing(false)} disabled={savingEdit}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className={styles.btnPrimary} disabled={savingEdit}>
+                    {savingEdit ? 'Guardando...' : 'Guardar'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                {propuesta.descripcion && <p className={styles.infoText}>{propuesta.descripcion}</p>}
+                <div className={styles.infoChips}>
+                  {propuesta.fecha_limite && (
+                    <span className={styles.infoChip}>
+                      <Clock size={13} /> {formatDateTimeVE(propuesta.fecha_limite)}
+                    </span>
+                  )}
+                  {lev.medidas && (
+                    <span className={styles.infoChip}>
+                      <Ruler size={13} /> {lev.medidas}
+                    </span>
+                  )}
+                  {propuesta.cliente_telefono && (
+                    <span className={styles.infoChip}>
+                      <Phone size={13} /> {propuesta.cliente_telefono}
+                    </span>
+                  )}
+                  {propuesta.ubicacion && (
+                    <span className={styles.infoChip}>
+                      <MapPin size={13} /> {propuesta.ubicacion}
+                    </span>
+                  )}
+                  {isApprover && !isClosed && (
+                    <button type="button" className={`${styles.infoChip} ${styles.clickableChip}`} onClick={startEditing}>
+                      <Pencil size={12} /> Editar brief
+                    </button>
+                  )}
+                </div>
+                {refs.length > 0 && (
+                  <div className={styles.refsRow}>
+                    {refs.map((f, idx) => (
+                      <SignedAttachment key={idx} file={f} compact />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className={styles.errorBanner}>
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')}>
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {/* Pestañas móvil */}
+        <div className={styles.mobileTabs}>
+          <button
+            type="button"
+            className={`${styles.mobileTab} ${mobileTab === 'versiones' ? styles.active : ''}`}
+            onClick={() => setMobileTab('versiones')}
+          >
+            <Layers size={16} />
+            <span>Entregas</span>
+            <span className={`${styles.tabPill} ${hasPendingReview ? styles.alert : ''}`}>
+              {versiones.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.mobileTab} ${mobileTab === 'chat' ? styles.active : ''}`}
+            onClick={() => setMobileTab('chat')}
+          >
+            <MessageSquare size={16} />
+            <span>Chat con Diseñador</span>
+            <span className={styles.tabPill}>{mensajes.length}</span>
+          </button>
+        </div>
+
+        <div className={styles.workspace}>
+          {/* Izquierda: Entregas, Aprobación y Pase a Producción */}
+          <section className={`${styles.pane} ${styles.versionsPane} ${mobileTab !== 'versiones' ? styles.hiddenMobile : ''}`}>
+            <div className={styles.desktopPaneTitle}>Entregas recibidas y aprobación ({versiones.length})</div>
+
+            <div className={styles.versionsScroll}>
+              {propuesta.estado === 'convertido_proyecto' && propuesta.proyecto_id && (
+                <div className={styles.actionCardGreen}>
+                  <div className={styles.actionCardTitle}>
+                    <Rocket size={17} /> Ya está en Producción
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.btnGreen}
+                    onClick={() => {
+                      onClose();
+                      navigate('/tablero');
+                    }}
+                  >
+                    <ExternalLink size={15} /> Ir al Tablero
+                  </button>
+                </div>
+              )}
+
+              {isApprover &&
+                ['aprobado_interno', 'presentado_cliente'].includes(propuesta.estado) &&
+                !propuesta.proyecto_id && (
+                  <div className={styles.actionCardGreen}>
+                    <div className={styles.actionCardTitle}>
+                      <Rocket size={17} /> Diseño aprobado · Pasar a Producción
+                    </div>
+                    <div className={styles.convertRow}>
+                      <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
+                        <option value="Levantamiento Técnico">Levantamiento Técnico</option>
+                        <option value="Logística y Materiales">Logística y Materiales</option>
+                        <option value="En Fabricación">En Fabricación</option>
+                      </select>
+                      <button
+                        type="button"
+                        className={styles.btnGreen}
+                        onClick={handleConvertToProject}
+                        disabled={actionLoading}
+                      >
+                        <Rocket size={15} />
+                        <span>{actionLoading ? 'Creando...' : 'Pasar a Tablero'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {versiones.length === 0 ? (
+                <div className={styles.emptyHint}>
+                  El diseñador aún no ha enviado entregas. Puedes enviarle detalles o audios por el chat.
+                </div>
+              ) : (
+                versiones.map((ver) => {
+                  const files = Array.isArray(ver.archivos) ? ver.archivos : [];
+                  const isChangesOpen = changesVersionId === ver.id;
+
+                  return (
+                    <div key={ver.id} className={styles.versionCard}>
+                      <div className={styles.versionHead}>
+                        <div>
+                          <span className={styles.versionTag}>Entrega v{ver.version_num}</span>
+                          <span className={styles.versionMeta}> · {formatDateTimeVE(ver.created_at)}</span>
+                        </div>
+                        <span className={`${styles.revPill} ${styles[ver.estado_revision] || ''}`}>
+                          {ver.estado_revision === 'aprobado'
+                            ? 'Aprobado'
+                            : ver.estado_revision === 'cambios_solicitados'
+                            ? 'Cambios pedidos'
+                            : 'Por revisar'}
+                        </span>
+                      </div>
+
+                      <div className={styles.deliveryGrid}>
+                        {files.map((f, idx) => (
+                          <SignedAttachment key={idx} file={f} large={files.length === 1} />
+                        ))}
+                      </div>
+
+                      {ver.notas_disenador && <p className={styles.bubbleText}>{ver.notas_disenador}</p>}
+
+                      {isApprover && ver.estado_revision === 'pendiente' && !isClosed && (
+                        <>
+                          {!isChangesOpen ? (
+                            <div className={styles.reviewBtns}>
+                              <button
+                                type="button"
+                                className={styles.btnApprove}
+                                onClick={() => handleQuickApprove(ver)}
+                                disabled={reviewingId === ver.id}
+                              >
+                                <Check size={16} />
+                                <span>{reviewingId === ver.id ? '...' : 'Aprobar diseño'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.btnChanges}
+                                onClick={() => setChangesVersionId(ver.id)}
+                                disabled={reviewingId === ver.id}
+                              >
+                                <RotateCcw size={15} />
+                                <span>Pedir cambios</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className={styles.changesForm}>
+                              <textarea
+                                rows={2}
+                                value={changesComment}
+                                onChange={(e) => setChangesComment(e.target.value)}
+                                placeholder="Indica qué ajustes necesita el diseñador..."
+                              />
+                              <VoiceNoteRecorder
+                                label="O graba un audio con los cambios"
+                                onRecorded={(v) => setChangesVoice(v)}
+                                onClear={() => setChangesVoice(null)}
+                                disabled={reviewingId === ver.id}
+                              />
+                              <div className={styles.uploadActions}>
+                                <button
+                                  type="button"
+                                  className={styles.btnGhost}
+                                  onClick={() => {
+                                    setChangesVersionId(null);
+                                    setChangesComment('');
+                                    setChangesVoice(null);
+                                  }}
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.btnPrimary}
+                                  onClick={() => handleSubmitChanges(ver)}
+                                  disabled={reviewingId === ver.id}
+                                >
+                                  {reviewingId === ver.id ? 'Enviando...' : 'Enviar cambios'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {(ver.comentario_revision || ver.audio_revision_path) && (
+                        <div className={styles.feedbackBox}>
+                          <strong>Tu revisión:</strong>
+                          {ver.comentario_revision && <span>{ver.comentario_revision}</span>}
+                          {ver.audio_revision_path && <SignedAudio path={ver.audio_revision_path} />}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
+          {/* Derecha: Chat con el diseñador */}
+          <PropuestaChatPane
+            title="Chat con el diseñador"
+            room={room}
+            onOpenCamera={() => setCameraOpen(true)}
+            hiddenOnMobile={mobileTab !== 'chat'}
+          />
+        </div>
+      </div>
+
+      {cameraOpen && (
+        <CameraCaptureModal
+          title="Foto para el diseñador"
+          onCapture={(capturedFile) => setChatFiles((prev) => [...prev, capturedFile].slice(0, 5))}
+          onClose={() => setCameraOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

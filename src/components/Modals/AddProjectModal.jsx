@@ -1,134 +1,123 @@
 import { useState } from 'react';
-import styles from './Modals.module.scss';
-import AssignEmployeeSelect from './AssignEmployeeSelect';
-import { X } from 'lucide-react';
+import { X, ChevronDown, ChevronUp } from 'lucide-react';
+import styles from './AddProjectModal.module.scss';
 
 export default function AddProjectModal({ columnaEstado, onClose, onAdd }) {
-  const [formData, setFormData] = useState({
-    titulo: '',
-    cliente_telefono: '',
-    cliente_nombre: '',
-    cliente_empresa: '',
-    notas: '',
-    diasEstimados: 3,
-    presupuesto_aprobado: false,
-    materiales_comprados: false,
-    encargados: []
-  });
+  const [clienteEmpresa, setClienteEmpresa] = useState('');
+  const [titulo, setTitulo] = useState('');
+  const [notas, setNotas] = useState('');
+  const [showMore, setShowMore] = useState(false);
+  const [clienteNombre, setClienteNombre] = useState('');
+  const [clienteTelefono, setClienteTelefono] = useState('');
+  const [fechaEntrega, setFechaEntrega] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const handleChange = (e) => {
-    const { name, type, checked, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
-  };
-
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onAdd({
-      ...formData,
-      titulo: 'Generando título con IA...',
-      estado: columnaEstado,
-      fecha_ultima_actualizacion: new Date().toISOString(),
-      dias_estancado: 0
-    });
+    if (!clienteEmpresa.trim() && !titulo.trim()) return;
+
+    setSaving(true);
+    try {
+      await onAdd({
+        titulo: titulo.trim() || 'Generando título con IA...',
+        cliente_empresa: clienteEmpresa.trim(),
+        cliente_nombre: clienteNombre.trim(),
+        cliente_telefono: clienteTelefono.trim(),
+        fecha_entrega: fechaEntrega || null,
+        notas: notas.trim(),
+        estado: columnaEstado
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={e => e.stopPropagation()}>
-        <h3 className={styles.title}>Añadir proyecto a '{columnaEstado}'</h3>
-        <form onSubmit={handleSubmit} className={styles.formGrid}>
+    <div className={styles.overlay} onClick={() => !saving && onClose()}>
+      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <div className={styles.header}>
+          <div>
+            <h2>Nuevo proyecto</h2>
+            <span>Fase: {columnaEstado}</span>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onClose} disabled={saving}>
+            <X size={18} />
+          </button>
+        </div>
 
-          <div className={styles.formGroup}>
-            <label>Teléfono del Cliente</label>
-            <input 
-              type="text" 
-              name="cliente_telefono" 
-              value={formData.cliente_telefono} 
-              onChange={handleChange} 
-              placeholder="+1 234 567 890"
-            />
-          </div>
-          <div className={styles.formGroup}>
-            <label>Cliente (Empresa/Negocio)</label>
-            <input 
-              type="text" 
-              name="cliente_empresa" 
-              value={formData.cliente_empresa || ''} 
-              onChange={handleChange} 
-              placeholder="Ej. Hato Grill"
-            />
-          </div>
-          <div className={styles.formGroup}>
-            <label>Persona de Contacto</label>
-            <input 
-              type="text" 
-              name="cliente_nombre" 
-              value={formData.cliente_nombre || ''} 
-              onChange={handleChange} 
-              placeholder="Ej. Juan Pérez"
-            />
-          </div>
-          <div className={`${styles.formGroup} ${styles.fullWidth}`}>
-            <label>Días Estimados en esta Columna</label>
-            <input 
-              type="number"
-              name="diasEstimados"
-              min="1"
-              value={formData.diasEstimados}
-              onChange={handleChange}
-              placeholder="Ej. 3"
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', flex: 1 }}>
+          <div className={styles.body}>
+            <input
+              type="text"
+              className={styles.input}
+              value={clienteEmpresa}
+              onChange={(e) => setClienteEmpresa(e.target.value)}
+              placeholder="Cliente o empresa *"
+              autoFocus
               required
             />
-          </div>
-          <div className={`${styles.formGroup} ${styles.fullWidth}`}>
-            <label>Notas / Descripción</label>
-            <textarea 
-              name="notas" 
-              value={formData.notas} 
-              onChange={handleChange} 
-              rows="3" 
-              placeholder="Detalles importantes..."
-            />
-          </div>
-          <div className={styles.checkboxGroup}>
-            <label>
-              <input type="checkbox" name="presupuesto_aprobado" checked={formData.presupuesto_aprobado} onChange={handleChange} />
-              <span>Presupuesto Aprobado</span>
-            </label>
-          </div>
-          <div className={styles.checkboxGroup}>
-            <label>
-              <input type="checkbox" name="materiales_comprados" checked={formData.materiales_comprados} onChange={handleChange} />
-              <span>Materiales Comprados</span>
-            </label>
-          </div>
 
-          <div className={`${styles.formGroup} ${styles.fullWidth}`}>
-            <label>Encargados (Opcional)</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.5rem' }}>
-              {formData.encargados.map((enc, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#f1f5f9', padding: '0.5rem', borderRadius: '4px' }}>
-                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{enc.nombre}</span>
-                  <span style={{ fontSize: '0.75rem', background: '#3b82f6', padding: '0.1rem 0.4rem', borderRadius: '4px', color: 'white', marginLeft: 'auto' }}>{enc.rol}</span>
-                  <button type="button" onClick={() => setFormData(prev => ({ ...prev, encargados: prev.encargados.filter((_, i) => i !== idx) }))} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}><X size={14}/></button>
+            <input
+              type="text"
+              className={styles.input}
+              value={titulo}
+              onChange={(e) => setTitulo(e.target.value)}
+              placeholder="Título del trabajo (opcional, la IA lo genera)"
+            />
+
+            <textarea
+              className={styles.textarea}
+              rows={3}
+              value={notas}
+              onChange={(e) => setNotas(e.target.value)}
+              placeholder="¿Qué necesita el cliente? (medidas, tipo de aviso, detalles...)"
+            />
+
+            <button
+              type="button"
+              className={styles.moreToggle}
+              onClick={() => setShowMore((v) => !v)}
+            >
+              {showMore ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <span>Contacto y fecha de entrega (opcional)</span>
+            </button>
+
+            {showMore && (
+              <div className={styles.moreGrid}>
+                <input
+                  type="text"
+                  className={styles.input}
+                  value={clienteNombre}
+                  onChange={(e) => setClienteNombre(e.target.value)}
+                  placeholder="Persona de contacto"
+                />
+                <input
+                  type="tel"
+                  className={styles.input}
+                  value={clienteTelefono}
+                  onChange={(e) => setClienteTelefono(e.target.value)}
+                  placeholder="Teléfono / WhatsApp"
+                />
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label className={styles.fieldLabel}>Fecha de entrega</label>
+                  <input
+                    type="date"
+                    className={styles.input}
+                    value={fechaEntrega}
+                    onChange={(e) => setFechaEntrega(e.target.value)}
+                  />
                 </div>
-              ))}
-            </div>
-            <AssignEmployeeSelect 
-              onSelect={(newEnc) => setFormData(prev => ({ ...prev, encargados: [...prev.encargados, newEnc] }))}
-            />
+              </div>
+            )}
           </div>
 
-          <div className={`${styles.actions} ${styles.fullWidth}`}>
-            <button type="button" onClick={onClose} className={styles.btnCancel}>Cancelar</button>
-            <button type="submit" className={styles.btnSubmit}>Crear Proyecto</button>
+          <div className={styles.footer}>
+            <button type="submit" className={styles.submitBtn} disabled={saving}>
+              {saving ? 'Creando...' : 'Crear proyecto'}
+            </button>
           </div>
         </form>
       </div>
     </div>
   );
 }
-

@@ -1,447 +1,602 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '../../supabase';
-import { ArrowLeft, Activity, Wrench, CheckCircle, Briefcase, AlertCircle, Sparkles, Clock, Layers } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, FunnelChart, Funnel, LabelList } from 'recharts';
+import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Wrench,
+  CheckCircle,
+  AlertCircle,
+  ShoppingCart,
+  Sparkles,
+  Palette,
+  Clock,
+  Rocket,
+  UserX,
+  X,
+  ChevronRight
+} from 'lucide-react';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  Legend,
+  ResponsiveContainer
+} from 'recharts';
 import ReactMarkdown from 'react-markdown';
+import { supabase } from '../../supabase';
+import { apiFetch } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import TopHeader from '../TopHeader/TopHeader';
+import { PROPUESTA_ESTADOS } from '../../services/propuestasService';
+import DesignerGoalsCard from './DesignerGoalsCard';
 import styles from './Dashboard.module.scss';
 
-const Trend = ({ val }) => (
-  <span className={val > 0 ? styles.positive : val < 0 ? styles.negative : styles.neutral}>
-    {val > 0 ? '▲ +' : val < 0 ? '▼ ' : '■ '} {Math.abs(val).toFixed(1)}%
-  </span>
-);
+const CLOSED_STATES = new Set([
+  'entregado y cerrado',
+  'pagado y cerrado',
+  'entregado',
+  'cerrado'
+]);
+
+const INACTIVE_STATES = new Set([
+  ...CLOSED_STATES,
+  'cancelado',
+  'cancelado_oculto',
+  'archivado'
+]);
+
+function norm(str) {
+  return String(str || '').toLowerCase().trim();
+}
+
+function calcDaysSince(dateStr) {
+  if (!dateStr) return 0;
+  const diff = Math.floor((Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60 * 24));
+  return diff >= 0 ? diff : 0;
+}
 
 export default function Dashboard() {
+  const { session } = useAuth();
+  const navigate = useNavigate();
+
   const [proyectos, setProyectos] = useState([]);
+  const [columnas, setColumnas] = useState([]);
+  const [propuestas, setPropuestas] = useState([]);
+  const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(true);
+
   const [activeTab, setActiveTab] = useState('produccion');
   const [aiResponse, setAiResponse] = useState(null);
   const [isLoadingAi, setIsLoadingAi] = useState(false);
 
-  const fetchData = async () => {
-    const { data, error } = await supabase.from('proyectos').select('*');
-    if (!error && data) {
-      setProyectos(data);
-    }
-    setLoading(false);
-  };
-
   useEffect(() => {
-    fetchData();
+    let mounted = true;
+    async function fetchAll() {
+      try {
+        const [proyRes, colRes, propRes, profRes] = await Promise.all([
+          supabase.from('proyectos').select('*'),
+          supabase.from('columnas').select('nombre, orden').order('orden', { ascending: true }),
+          supabase.from('propuestas_diseno').select('*'),
+          supabase.from('profiles').select('id, nombre, rol, cargo, activo').eq('activo', true)
+        ]);
+
+        if (!mounted) return;
+        if (!proyRes.error && proyRes.data) setProyectos(proyRes.data);
+        if (!colRes.error && colRes.data) setColumnas(colRes.data);
+        if (!propRes.error && propRes.data) setPropuestas(propRes.data);
+        if (!profRes.error && profRes.data) setProfiles(profRes.data);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+    fetchAll();
+    return () => { mounted = false; };
   }, []);
 
-  // Fechas y cálculos temporales MoM/YoY
-  const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
-  const prevMonth = currentMonth === 0 ? 11 : currentMonth - 1;
-  const prevMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
-  const prevYear = currentYear - 1;
+  const stats = useMemo(() => {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
 
-  const getMonthAndYear = (dateStr) => {
-    const d = new Date(dateStr);
-    return { m: d.getMonth(), y: d.getFullYear() };
-  };
+    // --- PRODUCCIÓN ---
+    const validos = proyectos.filter((p) => norm(p.estado) !== 'cancelado_oculto');
+    const completados = validos.filter((p) => CLOSED_STATES.has(norm(p.estado)));
+    const cancelados = validos.filter((p) => norm(p.estado).includes('cancelado'));
+    const archivados = validos.filter((p) => norm(p.estado) === 'archivado');
+    const activos = validos
+      .filter((p) => !INACTIVE_STATES.has(norm(p.estado)))
+      .map((p) => ({
+        ...p,
+        dias: calcDaysSince(p.fecha_ultima_actualizacion || p.fecha_creacion)
+      }));
 
-  const currentMonthProjects = proyectos.filter(p => {
-    const d = getMonthAndYear(p.fecha_creacion || p.created_at);
-    return d.m === currentMonth && d.y === currentYear;
-  });
+    const atrasados = activos
+      .filter((p) => norm(p.estado).includes('pausa') || p.dias > 3)
+      .sort((a, b) => b.dias - a.dias);
 
-  const prevMonthProjects = proyectos.filter(p => {
-    const d = getMonthAndYear(p.fecha_creacion || p.created_at);
-    return d.m === prevMonth && d.y === prevMonthYear;
-  });
+    const comprasPendientes = activos.filter(
+      (p) => Array.isArray(p.materiales) && p.materiales.some((m) => !m.comprado)
+    );
 
-  const currentYearProjects = proyectos.filter(p => getMonthAndYear(p.fecha_creacion || p.created_at).y === currentYear);
-  const prevYearProjects = proyectos.filter(p => getMonthAndYear(p.fecha_creacion || p.created_at).y === prevYear);
+    const tasaCierre = validos.length > 0 ? (completados.length / validos.length) * 100 : 0;
+    const tasaCancelacion = validos.length > 0 ? (cancelados.length / validos.length) * 100 : 0;
 
-  const calcDiff = (curr, prev) => {
-    if (prev === 0) return curr > 0 ? 100 : 0;
-    return ((curr - prev) / prev) * 100;
-  };
+    // Barras por fase activa respetando el orden del tablero
+    const orderedActiveCols = columnas
+      .map((c) => c.nombre)
+      .filter((n) => !INACTIVE_STATES.has(norm(n)));
 
-  // Métricas Operativas y de Producción
-  const totalProyectos = proyectos.length;
-  const totalMoM = calcDiff(currentMonthProjects.length, prevMonthProjects.length);
-  const totalYoY = calcDiff(currentYearProjects.length, prevYearProjects.length);
+    const activePhaseCounts = new Map();
+    for (const name of orderedActiveCols) activePhaseCounts.set(name, 0);
+    for (const p of activos) {
+      const est = p.estado || 'Sin fase';
+      activePhaseCounts.set(est, (activePhaseCounts.get(est) || 0) + 1);
+    }
+    const pipelineActivo = [...activePhaseCounts.entries()].map(([estado, count]) => ({
+      estado,
+      count,
+      pct: activos.length > 0 ? Math.round((count / activos.length) * 100) : 0
+    }));
 
-  const activos = proyectos.filter(p => !['Entregado y cerrado', 'Entregado y Cerrado', 'Pagado y cerrado', 'Cancelado', 'Cancelado_Oculto', 'Archivado'].includes(p.estado));
-  const completados = proyectos.filter(p => p.estado === 'Entregado y cerrado' || p.estado === 'Entregado y Cerrado' || p.estado === 'Pagado y cerrado');
+    // Tendencia 6 meses
+    const lineData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(currentYear, currentMonth - i, 1);
+      const m = d.getMonth();
+      const y = d.getFullYear();
 
-  const produccionFases = ['Logística y Materiales', 'Logística y compras', 'En Fabricación', 'En fabricación', 'Instalación y Montaje', 'Listo para instalación', 'En instalación'];
-  const enProduccion = activos.filter(p => produccionFases.includes(p.estado));
+      const creados = validos.filter((p) => {
+        const pd = new Date(p.fecha_creacion || p.created_at);
+        return pd.getMonth() === m && pd.getFullYear() === y;
+      }).length;
 
-  const disenoFases = ['Levantamiento Técnico', 'Levantamiento', 'En Conversación', 'Diseño y Aprobación', 'En Diseño', 'En diseño'];
-  const enDiseno = activos.filter(p => disenoFases.includes(p.estado));
+      const cerrados = completados.filter((p) => {
+        const pd = new Date(p.fecha_ultima_actualizacion || p.fecha_creacion);
+        return pd.getMonth() === m && pd.getFullYear() === y;
+      }).length;
 
-  const estancados = activos.filter(p => {
-    if (p.estado?.includes('Pausa')) return true;
-    if (!p.fecha_ultima_actualizacion) return false;
-    const diffDays = Math.ceil(Math.abs(now - new Date(p.fecha_ultima_actualizacion)) / (1000 * 60 * 60 * 24));
-    return diffDays > 3;
-  });
+      lineData.push({
+        mes: d.toLocaleString('es-ES', { month: 'short' }),
+        Creados: creados,
+        Culminados: cerrados
+      });
+    }
 
-  const tasaExito = totalProyectos > 0 ? (completados.length / totalProyectos) * 100 : 0;
-  const tasaCancelacion = totalProyectos > 0 ? (proyectos.filter(p => ['Cancelado', 'Cancelado_Oculto'].includes(p.estado)).length / totalProyectos) * 100 : 0;
+    // --- PROPUESTAS Y DISEÑADORES ---
+    const propActivas = propuestas.filter(
+      (p) => !['convertido_proyecto', 'rechazado_cliente'].includes(p.estado)
+    );
+    const propEnRevision = propActivas.filter((p) => p.estado === 'en_revision');
+    const propSinAsignar = propActivas.filter((p) => !p.disenador_id);
+    const propConvertidas = propuestas.filter((p) => p.estado === 'convertido_proyecto');
+    const propRechazadas = propuestas.filter((p) => p.estado === 'rechazado_cliente');
+    const propCerradasTotal = propConvertidas.length + propRechazadas.length;
+    const tasaConversion =
+      propCerradasTotal > 0 ? (propConvertidas.length / propCerradasTotal) * 100 : 0;
 
-  // Conteo por fase (Pipeline de Carga de Trabajo)
-  const pipeline = proyectos.reduce((acc, p) => {
-    const estado = p.estado || 'Sin estado';
-    if (!acc[estado]) acc[estado] = { count: 0 };
-    acc[estado].count += 1;
-    return acc;
-  }, {});
+    const disenadores = profiles
+      .filter((u) => u.rol === 'disenador' || norm(u.cargo).includes('diseñ') || norm(u.cargo).includes('disen'))
+      .map((d) => {
+        const asignadas = propActivas.filter((p) => p.disenador_id === d.id);
+        const vencidas = asignadas.filter(
+          (p) =>
+            p.fecha_limite &&
+            !['aprobado_interno', 'presentado_cliente'].includes(p.estado) &&
+            new Date(p.fecha_limite).getTime() < Date.now()
+        ).length;
+        const cerradasOk = propConvertidas.filter((p) => p.disenador_id === d.id).length;
+        return {
+          id: d.id,
+          nombre: d.nombre,
+          activas: asignadas.length,
+          vencidas,
+          convertidas: cerradasOk
+        };
+      })
+      .sort((a, b) => b.activas - a.activas || a.nombre.localeCompare(b.nombre));
 
-  // Datos Gráfico de Líneas Operativo (Últimos 6 meses: Creados vs Culminados)
-  const lineData = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(currentYear, currentMonth - i, 1);
-    const m = d.getMonth();
-    const y = d.getFullYear();
-    const nuevosCount = proyectos.filter(p => {
-      const pD = getMonthAndYear(p.fecha_creacion || p.created_at);
-      return pD.m === m && pD.y === y;
-    }).length;
-    const cerradosCount = proyectos.filter(p => {
-      if (p.estado !== 'Entregado y cerrado' && p.estado !== 'Entregado y Cerrado' && p.estado !== 'Pagado y cerrado') return false;
-      const pD = getMonthAndYear(p.fecha_ultima_actualizacion || p.fecha_creacion);
-      return pD.m === m && pD.y === y;
-    }).length;
-    lineData.push({
-      name: d.toLocaleString('es-ES', { month: 'short' }),
-      'Proyectos Creados': nuevosCount,
-      'Proyectos Culminados': cerradosCount
-    });
-  }
+    const maxDesignerLoad = Math.max(1, ...disenadores.map((d) => d.activas));
 
-  // Embudo de Flujo de Trabajo (Funnel Operativo)
-  const getFunnelValue = (keys) => {
-    return proyectos.filter(p => keys.includes(p.estado)).length;
-  };
+    const propPorEstado = Object.entries(PROPUESTA_ESTADOS)
+      .map(([key, cfg]) => ({
+        key,
+        label: cfg.label,
+        color: cfg.color,
+        count: propuestas.filter((p) => p.estado === key).length
+      }))
+      .filter((item) => item.count > 0);
 
-  const funnelData = [
-    { name: '1. Levantamiento Técnico', value: getFunnelValue(['Levantamiento Técnico', 'Levantamiento', 'En Conversación', 'Presupuesto enviado']), fill: '#3b82f6' },
-    { name: '2. Diseño y Aprobación', value: getFunnelValue(['Diseño y Aprobación', 'En Diseño', 'En diseño']), fill: '#8b5cf6' },
-    { name: '3. Logística y Materiales', value: getFunnelValue(['Logística y Materiales', 'Logística y compras']), fill: '#ec4899' },
-    { name: '4. En Fabricación', value: getFunnelValue(['En Fabricación', 'En fabricación']), fill: '#f59e0b' },
-    { name: '5. Instalación y Montaje', value: getFunnelValue(['Instalación y Montaje', 'Listo para instalación', 'En instalación']), fill: '#10b981' },
-    { name: '6. Entregado y Cerrado', value: getFunnelValue(['Entregado y Cerrado', 'Entregado y cerrado', 'Entregado', 'Pagado y cerrado']), fill: '#14b8a6' }
-  ].filter(f => f.value > 0);
+    return {
+      totalProyectos: validos.length,
+      activos,
+      completados,
+      cancelados,
+      archivados,
+      atrasados,
+      comprasPendientes,
+      tasaCierre,
+      tasaCancelacion,
+      pipelineActivo,
+      lineData,
+      propActivas,
+      propEnRevision,
+      propSinAsignar,
+      propConvertidas,
+      propRechazadas,
+      tasaConversion,
+      disenadores,
+      maxDesignerLoad,
+      propPorEstado
+    };
+  }, [proyectos, columnas, propuestas, profiles]);
 
-  // Proyectos Detenidos este mes
-  const detenidosEsteMes = proyectos.filter(p => {
-    const d = new Date(p.fecha_ultima_actualizacion || p.fecha_creacion);
-    const isThisMonth = d.getMonth() === currentMonth && d.getFullYear() === currentYear;
-    const isDetenido = ['Cancelado', 'Cancelado_Oculto', 'Archivado'].includes(p.estado) || (p.estado && (p.estado.toLowerCase().includes('espera') || p.estado.toLowerCase().includes('pausa')));
-    return isDetenido && isThisMonth;
-  });
-  const motivosDetencion = detenidosEsteMes.map(p => `- [${p.estado}] ${p.titulo}: ${p.motivo_cancelacion || 'Sin motivo especificado'}`).join('\n');
-  const retrocesosInfo = proyectos.filter(p => p.notas?.includes('[RETROCESO]')).map(p => {
-    const retrocesos = p.notas.split('\n').filter(l => l.includes('[RETROCESO]')).join(' | ');
-    return `- ${p.titulo}: ${retrocesos}`;
-  }).join('\n');
-
-  const handleGeminiPro = async () => {
+  const handleGenerateAiReport = async () => {
     setIsLoadingAi(true);
-    const pipelineStr = Object.entries(pipeline).map(([k, v]) => `${k}: ${v.count} proyectos`).join(', ');
+    const pipelineStr = stats.pipelineActivo.map((p) => `${p.estado}: ${p.count}`).join(', ');
+    const stuckStr = stats.atrasados
+      .slice(0, 8)
+      .map((p) => `- ${p.titulo} (${p.estado}, ${p.dias}d)`)
+      .join('\n');
+    const designersStr = stats.disenadores
+      .map((d) => `${d.nombre}: ${d.activas} activas${d.vencidas ? ` (${d.vencidas} vencidas)` : ''}`)
+      .join(', ');
 
-    const promptText = `Actúa como un Director de Operaciones (COO) y Jefe de Producción de una empresa de publicidad exterior e interior. A continuación te presento los datos operativos y de flujo de trabajo extraídos del sistema:
+    const summaryPrompt = `Resumen actual de Global's:
+PRODUCCIÓN:
+- Activos: ${stats.activos.length} | Culminados: ${stats.completados.length} (${stats.tasaCierre.toFixed(1)}%) | Cancelados: ${stats.cancelados.length} (${stats.tasaCancelacion.toFixed(1)}%)
+- Atrasados (+3 días o en pausa): ${stats.atrasados.length}
+- Con materiales pendientes de compra: ${stats.comprasPendientes.length}
+- Fases activas: ${pipelineStr || 'Sin activos'}
+${stuckStr ? `Proyectos más atrasados:\n${stuckStr}` : ''}
 
-Total de Proyectos Históricos: ${totalProyectos}
-Proyectos Activos en Curso: ${activos.length}
-Proyectos en Fase de Producción (Taller / Logística / Instalación): ${enProduccion.length}
-Proyectos en Levantamiento y Diseño: ${enDiseno.length}
-Proyectos Completados con Éxito: ${completados.length} (${tasaExito.toFixed(1)}% tasa de culminación)
-Proyectos Estancados (>3 días inactivos o en pausa): ${estancados.length}
-Tasa de Cancelación / Deserción: ${tasaCancelacion.toFixed(1)}%
+PROPUESTAS Y DISEÑO:
+- Propuestas activas: ${stats.propActivas.length} | Por aprobar: ${stats.propEnRevision.length} | Sin asignar: ${stats.propSinAsignar.length}
+- Convertidas a producción: ${stats.propConvertidas.length} | No aprobadas por cliente: ${stats.propRechazadas.length}
+- Carga por diseñador: ${designersStr || 'Sin diseñadores asignados'}
 
-Distribución de Carga de Trabajo por Fase:
-${pipelineStr}
-
-Detenciones y Cancelaciones este mes (${detenidosEsteMes.length}):
-${motivosDetencion || 'Ninguno reportado.'}
-
-Retrocesos en el tablero:
-${retrocesosInfo || 'Ninguno reportado.'}
-
-Tu tarea es entregar un reporte operativo y de producción enfocado en estos 4 puntos clave:
-1. Cuellos de Botella en Taller e Instalación: Identifica en qué fases se está acumulando el trabajo y dónde corren riesgo los plazos de entrega.
-2. Flujo de Trabajo y Eficiencia: Evalúa el ritmo de entrada de proyectos vs culminación. ¿Cómo agilizar el paso de diseño a taller y de taller a instalación?
-3. Prevención de Retenciones y Retrocesos: Analiza las causas de los proyectos estancados o con retrocesos y recomienda 3 acciones preventivas para los encargados de producción e instalación.
-4. Plan de Acción Semanal: 3 prioridades operativas concretas que el equipo debe ejecutar esta semana para acelerar la entrega de proyectos sin comprometer la calidad.
-
-Restricciones: Sé directo, estructurado en viñetas y profesional. No incluyas precios, presupuestos ni datos comerciales. Enfócate exclusivamente en operaciones, logística, producción y calidad.`;
+Dame un reporte ejecutivo MUY conciso (máximo 150 palabras en viñetas) con:
+1. Principal cuello de botella actual (en taller o en diseño).
+2. Qué proyectos o propuestas requieren atención hoy.
+3. 3 acciones concretas para destrabar esta semana.`;
 
     try {
-      const { GoogleGenerativeAI } = await import('@google/generative-ai');
-      const fallbackModels = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview"];
-      let success = false;
-      let lastError = null;
-
-      for (const modelName of fallbackModels) {
-        try {
-          const genAI = new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY);
-          const model = genAI.getGenerativeModel({ model: modelName });
-          const result = await model.generateContent(promptText);
-          setAiResponse(`(Generado con: ${modelName})\n\n` + result.response.text());
-          success = true;
-          break;
-        } catch (err) {
-          console.warn(`Error con ${modelName}:`, err);
-          lastError = err;
-        }
-      }
-
-      if (!success) {
-        console.error('Error generating AI response with all models:', lastError);
-        setAiResponse(`Ocurrió un error (incluso tras probar modelos de respaldo): ${lastError?.message}`);
-      }
+      const { report } = await apiFetch('/api/ai/coo-report', {
+        method: 'POST',
+        body: JSON.stringify({ summaryPrompt })
+      });
+      setAiResponse(report);
     } catch (error) {
-      console.error('Error generating AI response:', error);
-      setAiResponse(`Ocurrió un error: ${error.message}`);
+      setAiResponse(`No se pudo generar el análisis: ${error.message}`);
     } finally {
       setIsLoadingAi(false);
     }
   };
 
-  if (loading) return <div style={{ display:'flex', justifyContent:'center', marginTop:'3rem' }}>Cargando estadísticas operativas...</div>;
+  if (loading) {
+    return (
+      <div className={styles.page}>
+        <TopHeader session={session} currentView="dashboard" />
+        <div className={styles.loading}>
+          <div className={styles.spinner} />
+          <span>Cargando métricas...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className={styles.dashboardContainer}>
-      <header className={styles.header}>
-        <button className={styles.backBtn} onClick={() => window.location.href = '/'}>
-          <ArrowLeft size={20} /> Volver al Tablero
-        </button>
-        <h1>Panel de Control Operativo y Producción</h1>
-      </header>
+    <div className={styles.page}>
+      <TopHeader session={session} currentView="dashboard" />
 
-      <div className={styles.aiCard}>
-        <div className={styles.aiHeader}>
-          <Sparkles size={20} className={styles.aiIcon} /> 
-          <h2>Asesoría Operativa con Gemini (COO & Producción)</h2>
+      <main className={styles.main}>
+        {/* Cabecera limpia con botón de análisis IA */}
+        <div className={styles.topRow}>
+          <h1>Métricas</h1>
+          <button
+            type="button"
+            className={styles.aiBtn}
+            onClick={handleGenerateAiReport}
+            disabled={isLoadingAi}
+          >
+            <Sparkles size={16} className={isLoadingAi ? styles.pulse : ''} />
+            <span>{isLoadingAi ? 'Analizando...' : 'Análisis IA'}</span>
+          </button>
         </div>
-        <div className={styles.aiBody}>
-          {!aiResponse && !isLoadingAi && (
-            <>
-              <p style={{ margin: 0 }}>Analiza los indicadores de producción, descubre cuellos de botella en el taller o instalación y genera recomendaciones operativas accionables.</p>
-              <button onClick={handleGeminiPro} className={styles.geminiBtn}>
-                <Sparkles size={18} /> Generar Reporte Operativo Inline
+
+        {/* Reporte IA desplegable */}
+        {aiResponse && (
+          <section className={styles.aiPanel}>
+            <div className={styles.aiPanelHead}>
+              <h2>
+                <Sparkles size={16} /> Diagnóstico Operativo IA
+              </h2>
+              <button type="button" onClick={() => setAiResponse(null)} title="Cerrar">
+                <X size={16} />
               </button>
-            </>
-          )}
-          {isLoadingAi && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#6366f1' }}>
-              <Sparkles size={18} className={styles.pulse} /> Generando análisis operativo...
             </div>
-          )}
-          {aiResponse && (
-            <div className={styles.aiResultWrapper}>
+            <div className={styles.aiMarkdown}>
               <ReactMarkdown>{aiResponse}</ReactMarkdown>
-              <button onClick={() => setAiResponse(null)} style={{ marginTop: '1rem', background: 'transparent', border: '1px solid rgba(255,255,255,0.2)', color: 'white', padding: '0.5rem 1rem', borderRadius: '4px', cursor: 'pointer' }}>
-                Cerrar Reporte
-              </button>
             </div>
-          )}
+          </section>
+        )}
+
+        {/* 2 pestañas limpias */}
+        <div className={styles.segmentedTabs}>
+          <button
+            type="button"
+            className={`${styles.segTab} ${activeTab === 'produccion' ? styles.active : ''}`}
+            onClick={() => setActiveTab('produccion')}
+          >
+            <Wrench size={15} />
+            <span>Producción</span>
+          </button>
+          <button
+            type="button"
+            className={`${styles.segTab} ${activeTab === 'propuestas' ? styles.active : ''}`}
+            onClick={() => setActiveTab('propuestas')}
+          >
+            <Palette size={15} />
+            <span>Propuestas</span>
+            {stats.propEnRevision.length > 0 && (
+              <span className={styles.alertDot}>{stats.propEnRevision.length}</span>
+            )}
+          </button>
         </div>
-      </div>
 
-      <div className={styles.tabs}>
-        <button className={`${styles.tab} ${activeTab === 'produccion' ? styles.activeTab : ''}`} onClick={() => setActiveTab('produccion')}>
-          Producción y Taller
-        </button>
-        <button className={`${styles.tab} ${activeTab === 'flujo' ? styles.activeTab : ''}`} onClick={() => setActiveTab('flujo')}>
-          Flujo de Trabajo y Embudo
-        </button>
-        <button className={`${styles.tab} ${activeTab === 'incidencias' ? styles.activeTab : ''}`} onClick={() => setActiveTab('incidencias')}>
-          Control de Retenciones e Incidencias
-        </button>
-      </div>
-
-      {activeTab === 'produccion' && (
-        <>
-          <div className={styles.kpiGrid}>
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#dbeafe', color: '#2563eb' }}><Wrench size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>En Producción Activa</span>
-                <span className={styles.kpiValue}>{enProduccion.length}</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.neutral}>Taller, fabricación e instalación</span>
+        {/* PESTAÑA 1: PRODUCCIÓN */}
+        {activeTab === 'produccion' && (
+          <>
+            <section className={styles.kpiGrid}>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#dbeafe', color: '#2563eb' }}>
+                    <Wrench size={17} />
+                  </span>
                 </div>
+                <div className={styles.kpiValue}>{stats.activos.length}</div>
+                <div className={styles.kpiLabel}>En curso</div>
               </div>
-            </div>
 
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#ede9fe', color: '#8b5cf6' }}><Layers size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>En Diseño y Preparación</span>
-                <span className={styles.kpiValue}>{enDiseno.length}</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.neutral}>Levantamiento y arte gráfico</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#dcfce7', color: '#16a34a' }}>
+                    <CheckCircle size={17} />
+                  </span>
+                  <span className={styles.kpiSubBadge}>{stats.tasaCierre.toFixed(0)}% cierre</span>
                 </div>
+                <div className={styles.kpiValue}>{stats.completados.length}</div>
+                <div className={styles.kpiLabel}>Culminados</div>
               </div>
-            </div>
 
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#dcfce7', color: '#16a34a' }}><CheckCircle size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>Proyectos Culminados</span>
-                <span className={styles.kpiValue}>{completados.length}</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.positive}>{tasaExito.toFixed(1)}% tasa de culminación</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#fee2e2', color: '#dc2626' }}>
+                    <AlertCircle size={17} />
+                  </span>
+                  <span className={styles.kpiSubBadge}>+3 días</span>
                 </div>
+                <div className={styles.kpiValue}>{stats.atrasados.length}</div>
+                <div className={styles.kpiLabel}>Atrasados</div>
               </div>
-            </div>
 
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#fee2e2', color: '#ef4444' }}><AlertCircle size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>Proyectos Estancados</span>
-                <span className={styles.kpiValue}>{estancados.length}</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.negative}>Inactivos +3 días o en pausa</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#fef3c7', color: '#d97706' }}>
+                    <ShoppingCart size={17} />
+                  </span>
                 </div>
+                <div className={styles.kpiValue}>{stats.comprasPendientes.length}</div>
+                <div className={styles.kpiLabel}>Compras pendientes</div>
               </div>
-            </div>
-          </div>
-          
-          <div className={styles.chartsGrid}>
-            <div className={styles.chartCard}>
-              <h3>Flujo Operativo: Proyectos Creados vs Culminados (Últimos 6 Meses)</h3>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={lineData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                  <YAxis axisLine={false} tickLine={false} allowDecimals={false} />
-                  <RechartsTooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="Proyectos Creados" stroke="#3b82f6" strokeWidth={3} activeDot={{ r: 8 }} />
-                  <Line type="monotone" dataKey="Proyectos Culminados" stroke="#10b981" strokeWidth={3} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            </section>
 
-            <div className={styles.chartCard}>
-              <h3>Carga de Trabajo por Fase (Pipeline Operativo)</h3>
-              <div className={styles.barList}>
-                {Object.entries(pipeline).sort((a,b) => b[1].count - a[1].count).map(([estado, data]) => {
-                  const pct = totalProyectos > 0 ? Math.round((data.count / totalProyectos) * 100) : 0;
-                  return (
-                    <div key={estado} className={styles.barItem}>
-                      <div className={styles.barLabel}>
-                        <span>{estado}</span>
-                        <span style={{ fontWeight: 700, color: '#334155' }}>{data.count} ({pct}%)</span>
+            <div className={styles.panelsGrid}>
+              <section className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h3>Creados vs. Culminados</h3>
+                  <span>Últimos 6 meses</span>
+                </div>
+                <ResponsiveContainer width="100%" height={240}>
+                  <LineChart data={stats.lineData} margin={{ top: 5, right: 12, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                    <XAxis dataKey="mes" axisLine={false} tickLine={false} fontSize={12} />
+                    <YAxis axisLine={false} tickLine={false} allowDecimals={false} fontSize={12} />
+                    <RechartsTooltip />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    <Line type="monotone" dataKey="Creados" stroke="#F29718" strokeWidth={2.5} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="Culminados" stroke="#1E9453" strokeWidth={2.5} dot={{ r: 3 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </section>
+
+              <section className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h3>Carga por fase activa</h3>
+                  <span>{stats.activos.length} activos</span>
+                </div>
+
+                {stats.pipelineActivo.length === 0 ? (
+                  <p className={styles.emptyHint}>No hay proyectos activos.</p>
+                ) : (
+                  <div className={styles.barList}>
+                    {stats.pipelineActivo.map((item) => (
+                      <div key={item.estado} className={styles.barItem}>
+                        <div className={styles.barLabelRow}>
+                          <span>{item.estado}</span>
+                          <span className={styles.barMeta}>{item.count}</span>
+                        </div>
+                        <div className={styles.barTrack}>
+                          <div
+                            className={styles.barFill}
+                            style={{ width: `${item.pct}%`, background: '#F29718' }}
+                          />
+                        </div>
                       </div>
-                      <div className={styles.barTrack}>
-                        <div className={styles.barFill} style={{ width: `${pct}%` }}></div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {stats.atrasados.length > 0 && (
+              <section className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h3>Proyectos que requieren atención (+3 días)</h3>
+                  <button type="button" className={styles.linkBtn} onClick={() => navigate('/tablero')}>
+                    Ir al tablero <ChevronRight size={14} />
+                  </button>
+                </div>
+
+                <div className={styles.stuckList}>
+                  {stats.atrasados.slice(0, 6).map((p) => (
+                    <div key={p.id} className={styles.stuckRow}>
+                      <div className={styles.stuckInfo}>
+                        <strong>{p.titulo}</strong>
+                        <span>
+                          {p.estado}
+                          {p.cliente_empresa ? ` · ${p.cliente_empresa}` : ''}
+                        </span>
                       </div>
+                      <span className={styles.daysPill}>{p.dias}d</span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {activeTab === 'flujo' && (
-        <>
-          <div className={styles.kpiGrid}>
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#dbeafe', color: '#2563eb' }}><Activity size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>Total Proyectos Históricos</span>
-                <span className={styles.kpiValue}>{totalProyectos}</span>
-                <div className={styles.kpiTrend}>
-                  <span>MoM: <Trend val={totalMoM} /></span>
-                  <span>YoY: <Trend val={totalYoY} /></span>
+                  ))}
                 </div>
-              </div>
-            </div>
+              </section>
+            )}
 
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#fef3c7', color: '#d97706' }}><Briefcase size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>Proyectos en Curso</span>
-                <span className={styles.kpiValue}>{activos.length}</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.neutral}>Flujo activo en tablero</span>
+            <div className={styles.footerNote}>
+              <span>Histórico total: <strong>{stats.totalProyectos}</strong></span>
+              <span>Archivados: <strong>{stats.archivados.length}</strong></span>
+              <span>Cancelados: <strong>{stats.cancelados.length}</strong> ({stats.tasaCancelacion.toFixed(1)}%)</span>
+            </div>
+          </>
+        )}
+
+        {/* PESTAÑA 2: PROPUESTAS Y DISEÑO */}
+        {activeTab === 'propuestas' && (
+          <>
+            <section className={styles.kpiGrid}>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#EBF3FF', color: '#F29718' }}>
+                    <Palette size={17} />
+                  </span>
                 </div>
+                <div className={styles.kpiValue}>{stats.propActivas.length}</div>
+                <div className={styles.kpiLabel}>Propuestas activas</div>
               </div>
-            </div>
 
-            <div className={styles.kpiCard}>
-              <div className={styles.kpiIcon} style={{ background: '#ecfdf5', color: '#10b981' }}><Clock size={24} /></div>
-              <div className={styles.kpiInfo}>
-                <span className={styles.kpiLabel}>Tasa de Culminación</span>
-                <span className={styles.kpiValue}>{tasaExito.toFixed(1)}%</span>
-                <div className={styles.kpiTrend}>
-                  <span className={styles.positive}>{completados.length} cerrados</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#fef3c7', color: '#d97706' }}>
+                    <Clock size={17} />
+                  </span>
                 </div>
+                <div className={styles.kpiValue}>{stats.propEnRevision.length}</div>
+                <div className={styles.kpiLabel}>Por aprobar</div>
               </div>
-            </div>
-          </div>
 
-          <div className={styles.chartsGrid}>
-            <div className={styles.chartCard} style={{ gridColumn: '1 / -1' }}>
-              <h3>Embudo de Avance de Proyectos (Funnel Operativo)</h3>
-              <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: '#64748b' }}>
-                Visualización de volumen de proyectos a través de las etapas del proceso publicitario.
-              </p>
-              <ResponsiveContainer width="100%" height={320}>
-                <FunnelChart>
-                  <RechartsTooltip />
-                  <Funnel
-                    dataKey="value"
-                    data={funnelData}
-                    isAnimationActive
-                  >
-                    <LabelList position="right" fill="#1e293b" stroke="none" dataKey="name" />
-                  </Funnel>
-                </FunnelChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </>
-      )}
-
-      {activeTab === 'incidencias' && (
-        <div className={styles.kpiGrid}>
-          <div className={styles.kpiCard}>
-            <div className={styles.kpiIcon} style={{ background: '#fee2e2', color: '#ef4444' }}><AlertCircle size={24} /></div>
-            <div className={styles.kpiInfo}>
-              <span className={styles.kpiLabel}>Proyectos Estancados</span>
-              <span className={styles.kpiValue}>{estancados.length}</span>
-              <div className={styles.kpiTrend}>
-                <span className={styles.negative}>Inactivos por &gt; 3 días</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#d1fae5', color: '#059669' }}>
+                    <Rocket size={17} />
+                  </span>
+                  <span className={styles.kpiSubBadge}>{stats.tasaConversion.toFixed(0)}% cierre</span>
+                </div>
+                <div className={styles.kpiValue}>{stats.propConvertidas.length}</div>
+                <div className={styles.kpiLabel}>A producción</div>
               </div>
-            </div>
-          </div>
 
-          <div className={styles.kpiCard}>
-            <div className={styles.kpiIcon} style={{ background: '#fff1f2', color: '#f43f5e' }}><AlertCircle size={24} /></div>
-            <div className={styles.kpiInfo}>
-              <span className={styles.kpiLabel}>Tasa de Cancelación</span>
-              <span className={styles.kpiValue}>{tasaCancelacion.toFixed(1)}%</span>
-              <div className={styles.kpiTrend}>
-                <span className={styles.neutral}>Proyectos cancelados</span>
+              <div className={styles.kpiCard}>
+                <div className={styles.kpiTop}>
+                  <span className={styles.kpiIcon} style={{ background: '#f1f5f9', color: '#475569' }}>
+                    <UserX size={17} />
+                  </span>
+                </div>
+                <div className={styles.kpiValue}>{stats.propSinAsignar.length}</div>
+                <div className={styles.kpiLabel}>Sin asignar</div>
               </div>
-            </div>
-          </div>
+            </section>
 
-          <div className={styles.kpiCard}>
-            <div className={styles.kpiIcon} style={{ background: '#fef3c7', color: '#d97706' }}><Clock size={24} /></div>
-            <div className={styles.kpiInfo}>
-              <span className={styles.kpiLabel}>Detenidos Este Mes</span>
-              <span className={styles.kpiValue}>{detenidosEsteMes.length}</span>
-              <div className={styles.kpiTrend}>
-                <span className={styles.neutral}>Cancelados o pausados</span>
-              </div>
+            <DesignerGoalsCard />
+
+            <div className={styles.panelsGrid}>
+              <section className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h3>Carga por diseñador</h3>
+                  <button type="button" className={styles.linkBtn} onClick={() => navigate('/propuestas')}>
+                    Ir a propuestas <ChevronRight size={14} />
+                  </button>
+                </div>
+
+                {stats.disenadores.length === 0 ? (
+                  <p className={styles.emptyHint}>No hay diseñadores activos registrados en Admin/RRHH.</p>
+                ) : (
+                  <div className={styles.barList}>
+                    {stats.disenadores.map((d) => {
+                      const pct = Math.round((d.activas / stats.maxDesignerLoad) * 100);
+                      return (
+                        <div key={d.id} className={styles.barItem}>
+                          <div className={styles.barLabelRow}>
+                            <span>{d.nombre}</span>
+                            <span className={styles.barMeta}>
+                              {d.vencidas > 0 && (
+                                <span className={styles.overduePill}>{d.vencidas} venc.</span>
+                              )}
+                              <span>{d.activas === 0 ? 'Libre' : `${d.activas} act.`}</span>
+                            </span>
+                          </div>
+                          <div className={styles.barTrack}>
+                            <div
+                              className={styles.barFill}
+                              style={{
+                                width: `${d.activas === 0 ? 4 : pct}%`,
+                                background: d.vencidas > 0 ? '#dc2626' : d.activas === 0 ? '#1E9453' : '#F29718'
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h3>Distribución de propuestas</h3>
+                  <span>{propuestas.length} total</span>
+                </div>
+
+                {stats.propPorEstado.length === 0 ? (
+                  <p className={styles.emptyHint}>Aún no hay propuestas registradas.</p>
+                ) : (
+                  <div className={styles.barList}>
+                    {stats.propPorEstado.map((item) => {
+                      const pct = propuestas.length > 0 ? Math.round((item.count / propuestas.length) * 100) : 0;
+                      return (
+                        <div key={item.key} className={styles.barItem}>
+                          <div className={styles.barLabelRow}>
+                            <span>{item.label}</span>
+                            <span className={styles.barMeta}>{item.count}</span>
+                          </div>
+                          <div className={styles.barTrack}>
+                            <div
+                              className={styles.barFill}
+                              style={{ width: `${pct}%`, background: item.color }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </main>
     </div>
   );
 }

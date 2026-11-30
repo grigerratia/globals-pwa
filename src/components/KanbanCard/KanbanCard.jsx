@@ -1,120 +1,120 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Phone, AlertCircle, Clock, Building, User } from 'lucide-react';
+import { AlertCircle, Clock, Building, ClipboardCheck, CircleDollarSign } from 'lucide-react';
 import styles from './KanbanCard.module.scss';
 import { formatDateVE } from '../../utils/kanbanRules';
 
+const SLA_LIMITS = {
+  'Levantamiento Técnico': 2,
+  'Diseño y Aprobación': 2,
+  'Logística y Materiales': 2,
+  'En Fabricación': 4,
+  'Instalación y Montaje': 2,
+  'Entregado y Cerrado': 999,
+  Archivado: 999,
+  'En pausa/espera': 999
+};
+
 export default function KanbanCard({ proyecto, isOverlay, onClick }) {
-  // 1. LLAMAMOS AL HOOK SIEMPRE AL PRINCIPIO
   const {
     attributes,
     listeners,
     setNodeRef,
     transform,
     transition,
+    isDragging
   } = useSortable({
     id: proyecto.id,
-    data: { type: 'Card', proyecto },
+    data: { type: 'Card', proyecto }
   });
 
-  const SLA_LIMITS = {
-    'Levantamiento Técnico': 2,
-    'Diseño y Aprobación': 2,
-    'Logística y Materiales': 2,
-    'En Fabricación': 4,
-    'Instalación y Montaje': 2,
-    'Entregado y Cerrado': 999,
-    'Archivado': 999,
-    'En pausa/espera': 999,
-    // Compatibilidad retroactiva
-    'En Conversación': 2,
-    'Levantamiento': 1,
-    'Presupuesto enviado': 2,
-    'Presupuesto Enviado': 2,
-    'En Diseño': 2,
-    'Logística y compras': 2,
-    'En fabricación': 4,
-    'Listo para instalación': 2,
-    'En instalación': 2,
-    'Entregado': 999,
-    'Pagado y cerrado': 999,
-    'Entregado y cerrado': 999
-  };
-
-  const isArchivedOrCanceled = ['Archivado', 'Cancelado', 'Cancelado_Oculto'].includes(proyecto.estado);
-  const limite = SLA_LIMITS[proyecto.estado] || 2;
-  const isStalled = !isArchivedOrCanceled && (proyecto.dias > limite);
+  const isClosed = [
+    'Archivado',
+    'Cancelado',
+    'Cancelado_Oculto',
+    'Entregado y Cerrado',
+    'Entregado y cerrado',
+    'Pagado y cerrado'
+  ].includes(proyecto.estado);
+  const limite = SLA_LIMITS[proyecto.estado] || 3;
+  const isStalled = !isClosed && proyecto.dias > limite;
 
   let isOverdue = false;
   let daysOverdue = 0;
-  if (proyecto.fecha_entrega && !isArchivedOrCanceled && !['Entregado', 'Entregado y cerrado', 'Entregado y Cerrado', 'Pagado y cerrado'].includes(proyecto.estado)) {
+  if (proyecto.fecha_entrega && !isClosed) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const entrega = new Date(proyecto.fecha_entrega + 'T00:00:00');
     if (today > entrega) {
       isOverdue = true;
-      daysOverdue = Math.floor((today - entrega) / (1000 * 60 * 60 * 24));
+      daysOverdue = Math.floor((today - entrega) / 86400000);
     }
   }
 
-  // 2. Extraemos el contenido renderizado para no declararlo como un componente interno
-  const renderCardContent = () => (
+  const cleanEmpresa = (proyecto.cliente_empresa || '').trim();
+  const cleanNombre = (proyecto.cliente_nombre || '').trim();
+  const ignoreNombre = !cleanNombre || cleanNombre.toLowerCase() === 'cliente' || cleanNombre.toLowerCase() === cleanEmpresa.toLowerCase();
+  const clientLabel = cleanEmpresa
+    ? (ignoreNombre ? cleanEmpresa : `${cleanEmpresa} · ${cleanNombre}`)
+    : (ignoreNombre ? '' : cleanNombre);
+
+  const content = (
     <>
       <h4 className={styles.titulo}>{proyecto.titulo}</h4>
-      {proyecto.cliente_empresa && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', color: '#64748b', marginBottom: '4px', fontWeight: 500 }}>
-          <Building size={12} /> {proyecto.cliente_empresa}
+
+      {clientLabel && (
+        <div className={styles.clientLine}>
+          <Building size={13} style={{ flexShrink: 0 }} />
+          <span>{clientLabel}</span>
         </div>
       )}
-      {proyecto.cliente_nombre && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: '#64748b', marginBottom: '8px' }}>
-          <User size={12} /> Contacto: {proyecto.cliente_nombre}
-        </div>
-      )}
-      <div className={styles.detalles}>
-        <div className={styles.infoGroup}>
-          <Phone size={12} />
-          <span>{proyecto.cliente_telefono || 'Sin Tlf'}</span>
-        </div>
-        
-        {!isArchivedOrCanceled && (
+
+      <div className={styles.footer}>
+        <span className={styles.dateText} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          {proyecto.fecha_creacion ? formatDateVE(proyecto.fecha_creacion) : ''}
+          {proyecto.levantamiento_fecha && (
+            <span title="Hoja de levantamiento lista" style={{ display: 'inline-flex', color: 'var(--gold-luxury)' }}>
+              <ClipboardCheck size={13} />
+            </span>
+          )}
+          {proyecto.pagado_completo && (
+            <span title="Pago cancelado por completo" style={{ display: 'inline-flex', color: 'var(--brand-green)' }}>
+              <CircleDollarSign size={13} />
+            </span>
+          )}
+        </span>
+
+        {!isClosed && (
           isOverdue ? (
-            <span className={styles.alerta} style={{ color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)' }}>
+            <span className={styles.statusAlert}>
               <AlertCircle size={12} />
-              Vencido {daysOverdue} d
+              Vencido {daysOverdue}d
             </span>
           ) : isStalled ? (
-            <span className={styles.alerta}>
+            <span className={styles.statusAlert}>
               <AlertCircle size={12} />
-              {proyecto.dias} d (¡Atascado!)
+              {proyecto.dias}d
             </span>
           ) : (
-            <span className={styles.diasLabel}>
+            <span className={styles.statusPlain}>
               <Clock size={12} />
-              {proyecto.dias} d
+              {proyecto.dias === 0 ? 'Hoy' : `${proyecto.dias}d`}
             </span>
           )
         )}
-      </div>
-      <div className={styles.creadoLabel}>
-        Creado: {proyecto.fecha_creacion ? formatDateVE(proyecto.fecha_creacion) : 'N/A'}
       </div>
     </>
   );
 
   const style = {
     transform: CSS.Translate.toString(transform),
-    transition, 
+    transition
   };
 
-  // 3. Manejamos la vista condicional
   if (isOverlay) {
     return (
-      <div 
-        className={`${styles.card} ${styles.cardDragging} ${isOverdue || isStalled ? styles.cardStalled : ''}`} 
-        style={style}
-      >
-        {renderCardContent()}
+      <div className={`${styles.card} ${styles.cardDragging}`} style={style}>
+        <div className={styles.cardInner}>{content}</div>
       </div>
     );
   }
@@ -125,13 +125,12 @@ export default function KanbanCard({ proyecto, isOverlay, onClick }) {
       style={style}
       {...attributes}
       {...listeners}
-      className={`${styles.card} ${isOverdue || isStalled ? styles.cardStalled : ''}`}
-      onClick={() => {
-        // ...
-        onClick(proyecto.id);
-      }}
-    >                                      
-      {renderCardContent()}
+      className={`${styles.card} ${isDragging ? styles.cardPlaceholder : ''}`}
+      onClick={() => !isDragging && onClick && onClick(proyecto.id)}
+    >
+      <div className={isDragging ? styles.placeholderHidden : styles.cardInner}>
+        {content}
+      </div>
     </div>
   );
 }

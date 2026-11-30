@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../supabase';
-import { X, FileText, Camera, Download, Save, Trash2, AlertTriangle } from 'lucide-react';
+import { X, FileText, Camera, Download, Save, Trash2, AlertTriangle, Upload } from 'lucide-react';
 import styles from './Modals.module.scss';
 import jsPDF from 'jspdf';
-import imageCompression from 'browser-image-compression';
+import { isImageFile, prepareImageFile } from '../../utils/safeImageUpload';
+import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { logAudit } from '../../utils/audit';
 import { formatDateVE, formatDateTimeVE } from '../../utils/kanbanRules';
 
@@ -24,6 +25,7 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
 
   const [empleados, setEmpleados] = useState([]);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const getDaysDiff = (dateString) => {
@@ -47,27 +49,43 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleImageUpload = async (e) => {
-    let file = e.target.files[0];
-    if (!file) return;
-
-    if (file.type.startsWith('image/')) {
-      setUploadingImage(true);
-      const options = { maxSizeMB: 0.5, maxWidthOrHeight: 800, useWebWorker: true };
-      try {
-        const compressedBlob = await imageCompression(file, options);
-        file = new File([compressedBlob], file.name, { type: compressedBlob.type });
-      } catch (err) {
-        console.error("Error comprimiendo:", err);
-      } finally {
-        setUploadingImage(false);
-      }
-      setFormData(prev => ({ 
-        ...prev, 
-        imagenFile: file, 
-        imagenUrl: URL.createObjectURL(file) 
-      }));
+  const processSelectedImage = async (rawFile) => {
+    if (!rawFile) return;
+    if (!isImageFile(rawFile)) {
+      setErrorMsg('Selecciona una imagen válida (JPG, PNG o WEBP).');
+      setTimeout(() => setErrorMsg(''), 4000);
+      return;
     }
+    setUploadingImage(true);
+    try {
+      const processed = await prepareImageFile(rawFile, {
+        maxSizeMB: 0.6,
+        maxWidthOrHeight: 1200
+      });
+      const previewUrl = URL.createObjectURL(processed);
+      setFormData((prev) => {
+        if (prev.imagenUrl && prev.imagenUrl.startsWith('blob:')) {
+          try { URL.revokeObjectURL(prev.imagenUrl); } catch {}
+        }
+        return {
+          ...prev,
+          imagenFile: processed,
+          imagenUrl: previewUrl
+        };
+      });
+    } catch (err) {
+      console.error('Error procesando foto de levantamiento:', err);
+      setErrorMsg('No se pudo procesar la foto. Intenta de nuevo.');
+      setTimeout(() => setErrorMsg(''), 4000);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) await processSelectedImage(file);
   };
 
   const handleSave = async (conFechaLevantamiento = true) => {
@@ -95,6 +113,34 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
     
     if (formData.fechaEntrega) updateData.fecha_entrega = formData.fechaEntrega;
     if (conFechaLevantamiento) updateData.levantamiento_fecha = new Date().toISOString();
+
+    // Registrar al encargado de levantamiento en el proyecto para disparar su notificación
+    if (formData.responsableMedidas) {
+      const emp = empleados.find(
+        (e) =>
+          e.id === formData.responsableMedidas ||
+          (e.nombre && e.nombre.toLowerCase() === formData.responsableMedidas.toLowerCase()) ||
+          (e.email && e.email.toLowerCase() === formData.responsableMedidas.toLowerCase())
+      );
+      if (emp) {
+        const currentEncs = Array.isArray(proyecto.encargados) ? [...proyecto.encargados] : [];
+        const exists = currentEncs.some(
+          (e) => (e.user_id || e.id) === emp.id || (e.email && emp.email && e.email.toLowerCase() === emp.email.toLowerCase())
+        );
+        if (!exists) {
+          currentEncs.push({
+            user_id: emp.id,
+            id: emp.id,
+            nombre: emp.nombre || emp.email,
+            email: emp.email,
+            rol: emp.rol || 'Levantamiento',
+            telefono: emp.telefono || '',
+            es_levantamiento: true
+          });
+          updateData.encargados = currentEncs;
+        }
+      }
+    }
 
     const { error } = await supabase.from('proyectos').update(updateData).eq('id', proyecto.id);
     if (!error) {
@@ -216,15 +262,15 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
         )}
 
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem', paddingRight: '2rem', marginBottom: '2rem' }}>
-          <FileText size={32} style={{ color: '#3b82f6', marginTop: '0.2rem' }} />
+          <FileText size={32} style={{ color: '#F29718', marginTop: '0.2rem' }} />
           <div>
-            <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.5rem', fontWeight: 600 }}>Hoja de Levantamiento</h2>
+            <h2 style={{ margin: 0, color: '#4C5664', fontSize: '1.5rem', fontWeight: 600 }}>Hoja de Levantamiento</h2>
             <p style={{ margin: '0.25rem 0 0 0', color: '#64748b', fontSize: '0.95rem' }}>Llene los datos del levantamiento para guardar o exportar el documento.</p>
           </div>
         </div>
         
         {urgenciaNombre && (
-          <div style={{ backgroundColor: '#fef2f2', padding: '1rem', borderLeft: '4px solid #ef4444', marginBottom: '1.5rem', borderRadius: '4px' }}>
+          <div style={{ backgroundColor: '#fef2f2', padding: '1rem', border: '1px solid #FECACA', marginBottom: '1.5rem', borderRadius: '4px' }}>
             <h4 style={{ margin: '0 0 0.5rem 0', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <AlertTriangle size={18} /> Urgencia de Entrega Aprobada
             </h4>
@@ -289,7 +335,7 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
 
           <div className={`${styles.formGroup} ${styles.fullWidth}`}>
             <label>Materiales Requeridos (Sincronizado con Proyecto)</label>
-            <div className={styles.checklist} style={{ marginBottom: '1rem', background: '#f8fafc', padding: '1rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+            <div className={styles.checklist} style={{ marginBottom: '1rem', background: '#FAF9F6', padding: '1rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
               {(proyecto.materiales || []).map((mat, index) => (
                 <label key={index} className={styles.checkItem}>
                   <input 
@@ -345,7 +391,7 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
                     onClick={() => setFormData(prev => ({ ...prev, imagenUrl: arch.url }))}
                     style={{ 
                       minWidth: '80px', height: '80px', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',
-                      border: formData.imagenUrl === arch.url ? '3px solid #3b82f6' : '1px solid #e2e8f0',
+                      border: formData.imagenUrl === arch.url ? '3px solid #F29718' : '1px solid #e2e8f0',
                       opacity: formData.imagenUrl === arch.url ? 1 : 0.6
                     }}
                   >
@@ -355,39 +401,123 @@ export default function LevantamientoFormModal({ proyecto, onClose, onProjectUpd
               </div>
             )}
 
-            <label style={{ cursor: uploadingImage ? 'wait' : 'pointer', display: 'block' }}>
-              <input type="file" accept="image/*" onChange={handleImageUpload} capture="environment" style={{ display: 'none' }} disabled={uploadingImage} />
-              {!formData.imagenUrl ? (
-                <div 
-                  style={{ padding: '2.5rem 1rem', border: '2px dashed #cbd5e1', borderRadius: '12px', textAlign: 'center', backgroundColor: '#f8fafc', transition: 'all 0.2s' }} 
-                  onMouseOver={e => e.currentTarget.style.backgroundColor = '#f1f5f9'} 
-                  onMouseOut={e => e.currentTarget.style.backgroundColor = '#f8fafc'}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowCamera(true)}
+                  disabled={uploadingImage}
+                  style={{
+                    flex: 1,
+                    minWidth: '150px',
+                    height: '42px',
+                    padding: '0 0.9rem',
+                    borderRadius: '4px',
+                    border: 'none',
+                    background: '#F29718',
+                    color: '#FFFFFF',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.45rem',
+                    cursor: uploadingImage ? 'wait' : 'pointer'
+                  }}
                 >
-                  <Camera size={32} style={{ color: '#94a3b8', margin: '0 auto 0.5rem auto' }} />
-                  <span style={{ color: '#64748b', fontWeight: 500 }}>{uploadingImage ? 'Subiendo imagen...' : 'Selecciona una imagen de arriba, o haz clic para subir una nueva'}</span>
+                  <Camera size={17} />
+                  <span>{uploadingImage ? 'Procesando...' : 'Tomar foto'}</span>
+                </button>
+
+                <label
+                  style={{
+                    flex: 1,
+                    minWidth: '150px',
+                    height: '42px',
+                    padding: '0 0.9rem',
+                    borderRadius: '4px',
+                    border: '1px solid #C9D0DC',
+                    background: '#FFFFFF',
+                    color: '#4C5664',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.45rem',
+                    cursor: uploadingImage ? 'wait' : 'pointer'
+                  }}
+                >
+                  <Upload size={17} />
+                  <span>Galería / Archivo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    style={{ display: 'none' }}
+                    disabled={uploadingImage}
+                  />
+                </label>
+              </div>
+
+              {formData.imagenUrl ? (
+                <div style={{ position: 'relative', display: 'inline-block', alignSelf: 'flex-start' }}>
+                  <img
+                    src={formData.imagenUrl}
+                    alt="Gráfica del levantamiento"
+                    style={{ maxWidth: '100%', maxHeight: '260px', borderRadius: '6px', border: '1px solid #E3E6EC', display: 'block' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, imagenUrl: null, imagenFile: null }))}
+                    style={{
+                      position: 'absolute',
+                      top: '0.45rem',
+                      right: '0.45rem',
+                      height: '28px',
+                      padding: '0 0.55rem',
+                      borderRadius: '4px',
+                      border: 'none',
+                      background: 'rgba(18, 35, 64, 0.85)',
+                      color: '#FFFFFF',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.25rem'
+                    }}
+                  >
+                    <Trash2 size={13} /> Quitar
+                  </button>
                 </div>
               ) : (
-                <div style={{ position: 'relative', display: 'inline-block' }}>
-                  <img src={formData.imagenUrl} alt="Gráfica" style={{ maxWidth: '100%', borderRadius: '12px', border: '1px solid #e2e8f0' }} />
-                  <div style={{ position: 'absolute', top: '0.5rem', right: '0.5rem', background: 'rgba(0,0,0,0.5)', color: 'white', padding: '0.25rem 0.75rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 500 }}>
-                    {uploadingImage ? 'Subiendo...' : 'Subir otra imagen'}
-                  </div>
+                <div style={{ padding: '1.25rem', border: '1px dashed #C9D0DC', borderRadius: '6px', textAlign: 'center', background: '#FAF9F6', color: '#78869C', fontSize: '0.88rem' }}>
+                  Toma una foto del lugar o selecciona una imagen de la galería para incluirla en el PDF.
                 </div>
               )}
-            </label>
+            </div>
           </div>
         </div>
 
         <div className={styles.actions}>
           <button className={styles.btnCancel} onClick={onClose}>Cancelar</button>
-          <button className={styles.btnSubmit} onClick={() => handleSave()} style={{ background: '#10b981' }}>
+          <button className={styles.btnSubmit} onClick={() => handleSave()} style={{ background: '#1E9453' }}>
             <Save size={18} /> Guardar Hoja
           </button>
-          <button className={styles.btnSubmit} onClick={handleExportPDF} style={{ background: '#64748b' }}>
+          <button className={styles.btnSubmit} onClick={handleExportPDF} style={{ background: '#4C5664' }}>
             <Download size={18} /> Exportar PDF
           </button>
         </div>
       </div>
+          {showCamera && (
+        <CameraCaptureModal
+          title="Foto del levantamiento"
+          maxWidthOrHeight={1200}
+          onCapture={(file) => processSelectedImage(file)}
+          onClose={() => setShowCamera(false)}
+        />
+      )}
     </div>
   );
 

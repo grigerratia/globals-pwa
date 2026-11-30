@@ -188,15 +188,15 @@ export default function CanceladosModal({ onClose, session }) {
 
       {confirmAction && (
         <div onClick={(e) => { e.stopPropagation(); setConfirmAction(null); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '400px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <h3 style={{ marginTop: 0, color: '#f8fafc', fontSize: '1.2rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#FFFFFF', padding: '2rem', borderRadius: '6px', width: '90%', maxWidth: '400px', boxShadow: '0 12px 28px rgba(18,35,64,0.16)', border: '1px solid #E3E6EC' }}>
+            <h3 style={{ marginTop: 0, color: '#122340', fontSize: '1.2rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Trash2 size={20} color="#ef4444" /> Eliminar Definitivamente
             </h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginBottom: '1.5rem', lineHeight: '1.4' }}>
+            <p style={{ color: '#485872', fontSize: '0.95rem', marginBottom: '1.5rem', lineHeight: '1.4' }}>
               {confirmAction.text}
             </p>
             <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-              <button onClick={() => setConfirmAction(null)} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#94a3b8', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Cancelar</button>
+              <button onClick={() => setConfirmAction(null)} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#485872', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Cancelar</button>
               <button onClick={() => { confirmAction.action(); setConfirmAction(null); }} style={{ padding: '0.5rem 1rem', background: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500, transition: 'background 0.2s' }}>Sí, Eliminar</button>
             </div>
           </div>

@@ -1,11 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { validateProjectMove, formatDateVE, formatDateTimeVE } from '../../utils/kanbanRules';
+import { useAuth } from '../../context/AuthContext';
+import { isBoardManager, isMaster as isMasterRol } from '../../config/roles';
 import { supabase } from '../../supabase';
-import { X, XCircle, Layout, Edit2, Check, AlignLeft, CheckSquare, MessageSquare, Trash2, MessageCircle, Users, AlertTriangle, Archive, Paperclip, Upload, FileText, DownloadCloud, Palette } from 'lucide-react';
+import { X, XCircle, Layout, Edit2, Check, AlignLeft, CheckSquare, MessageSquare, Trash2, MessageCircle, Users, AlertTriangle, Archive, Paperclip, Upload, FileText, DownloadCloud, Palette, CheckCircle, MoreVertical, Clock, Camera } from "lucide-react";
 import styles from './ProjectDetailModal.module.scss';
 import AssignEmployeeSelect from './AssignEmployeeSelect';
 import CustomSelect from '../CustomSelect/CustomSelect';
-import imageCompression from 'browser-image-compression';
+import { isImageFile, prepareImageFile } from '../../utils/safeImageUpload';
+import CameraCaptureModal from '../Common/CameraCaptureModal';
+import ImageLightbox from '../Common/ImageLightbox';
 import { logAudit } from '../../utils/audit';
 import LevantamientoFormModal from './LevantamientoFormModal';
 
@@ -14,7 +18,22 @@ const generateStorageFileName = (originalName) => {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
 };
 
+
+const SYSTEM_TAG_REGEX = /\[(WJID:[^\]]+|D[ÍI]AS ESTIMADOS FASE ACTUAL:\s*\d+)\]/gi;
+const stripSystemTags = (text) =>
+  String(text || "")
+    .replace(SYSTEM_TAG_REGEX, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+const mergeSystemTags = (cleanText, originalText) => {
+  const tags = String(originalText || "").match(SYSTEM_TAG_REGEX) || [];
+  const trimmed = String(cleanText || "").trim();
+  if (tags.length === 0) return trimmed;
+  return trimmed ? `${trimmed}\n\n${tags.join("\n")}` : tags.join("\n");
+};
+
 export default function ProjectDetailModal({ proyectoId, estados, onClose, onProjectUpdated, onProjectDeleted, session }) {
+  const { profile: authProfile } = useAuth();
   const [proyecto, setProyecto] = useState(null);
   const proyectoRef = useRef(null);
   useEffect(() => {
@@ -28,6 +47,8 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   const [replyingTo, setReplyingTo] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [showFileCamera, setShowFileCamera] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
 
   useEffect(() => {
     document.body.style.overflow = 'hidden';
@@ -37,6 +58,15 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   }, []);
   const [showLevantamiento, setShowLevantamiento] = useState(false);
   const [isEditingClient, setIsEditingClient] = useState(false);
+  const [activeTab, setActiveTab] = useState("resumen");
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [notasDraft, setNotasDraft] = useState("");
+  const notasFocusedRef = useRef(false);
+  useEffect(() => {
+    if (!notasFocusedRef.current && proyecto) {
+      setNotasDraft(stripSystemTags(proyecto.notas));
+    }
+  }, [proyecto?.id, proyecto?.notas]);
 
   const autorEmail = session?.user?.email || 'Usuario';
 
@@ -223,7 +253,7 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   const handleChange = async (field, value, extraCurrentProject = {}) => {
     const currentProy = { ...(proyectoRef.current || proyecto), ...extraCurrentProject };
     if (field === 'estado') {
-       const validation = validateProjectMove(currentProy, value, estados, session);
+       const validation = validateProjectMove(currentProy, value, estados, session, authProfile?.rol);
        
        if (!validation.isValid) {
          setMsg({ text: validation.error, type: 'error' });
@@ -578,14 +608,34 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
     await handleSaveDisenoEncargados(updated);
   };
 
-  const handleArchiveProject = async () => {
-    if (!archiveMotive.trim()) {
-      setMsg({ text: 'Debes ingresar un motivo de archivo', type: 'error' });
-      setTimeout(() => setMsg({ text: '', type: '' }), 3000);
-      return;
+  const handleCompleteProject = async () => {
+    const destEstado =
+      (estados || []).find((e) => {
+        const l = e.toLowerCase();
+        return l.includes('entregado') || l.includes('cerrado');
+      }) || 'Entregado y Cerrado';
+
+    const nowIso = new Date().toISOString();
+    const updates = {
+      estado: destEstado,
+      instalado: true,
+      fecha_ultima_actualizacion: nowIso
+    };
+
+    const { error } = await supabase.from('proyectos').update(updates).eq('id', proyectoId);
+    if (!error) {
+      await logAudit(session, 'Culminó proyecto', { proyecto_id: proyectoId, titulo: proyecto.titulo, nuevo_estado: destEstado });
+      onProjectUpdated?.({ ...proyecto, ...updates });
+      onClose();
+    } else {
+      setMsg({ text: 'Error al culminar: ' + error.message, type: 'error' });
+      setTimeout(() => setMsg({ text: '', type: '' }), 4000);
     }
-    
-    // Asegurarse de que el estado 'Archivado' exista en la tabla columnas para evitar el error de Foreign Key
+  };
+
+  const handleArchiveProject = async () => {
+    const motivoFinal = archiveMotive.trim();
+
     const { data: colData } = await supabase.from('columnas').select('nombre').eq('nombre', 'Archivado').single();
     if (!colData) {
       const { error: insErr } = await supabase.from('columnas').insert([{ nombre: 'Archivado', orden: 998 }]);
@@ -598,16 +648,22 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
 
     const currentNotas = proyecto.notas || '';
     const dateStr = formatDateVE(new Date());
-    const notasActualizadas = currentNotas ? currentNotas + `\n\n[ARCHIVADO el ${dateStr}]: ${archiveMotive}` : `[ARCHIVADO el ${dateStr}]: ${archiveMotive}`;
+    const notasActualizadas = motivoFinal
+      ? (currentNotas ? currentNotas + `\n\n[ARCHIVADO el ${dateStr}]: ${motivoFinal}` : `[ARCHIVADO el ${dateStr}]: ${motivoFinal}`)
+      : currentNotas;
 
-    const { error } = await supabase.from('proyectos').update({ estado: 'Archivado', notas: notasActualizadas, motivo_cancelacion: archiveMotive, fecha_ultima_actualizacion: new Date().toISOString() }).eq('id', proyectoId);
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from('proyectos')
+      .update({ estado: 'Archivado', notas: notasActualizadas, motivo_cancelacion: motivoFinal || null, fecha_ultima_actualizacion: nowIso })
+      .eq('id', proyectoId);
+
     if (!error) {
-      await logAudit(session, 'Archivó proyecto', { proyecto_id: proyectoId, titulo: proyecto.titulo, motivo: archiveMotive });
-      onProjectUpdated({ ...proyecto, estado: 'Archivado', notas: notasActualizadas, motivo_cancelacion: archiveMotive, fecha_ultima_actualizacion: new Date().toISOString() });
+      await logAudit(session, 'Archivó proyecto', { proyecto_id: proyectoId, titulo: proyecto.titulo, motivo: motivoFinal || null });
+      onProjectUpdated({ ...proyecto, estado: 'Archivado', notas: notasActualizadas, motivo_cancelacion: motivoFinal || null, fecha_ultima_actualizacion: nowIso });
       setConfirmArchive(false);
       onClose();
     } else {
-      console.error("Error al archivar:", error);
       setConfirmArchive(false);
       setMsg({ text: 'Error al archivar: ' + error.message, type: 'error' });
       setTimeout(() => setMsg({ text: '', type: '' }), 5000);
@@ -615,29 +671,28 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   };
 
   const handleCancelProject = async () => {
-    if (!cancelMotive.trim()) {
-      setMsg({ text: 'Debes ingresar un motivo de cancelación', type: 'error' });
-      setTimeout(() => setMsg({ text: '', type: '' }), 3000);
-      return;
-    }
-    
-    // Asegurarse de que el estado 'Cancelado' exista en la tabla columnas para evitar el error de Foreign Key
+    const motivoFinal = cancelMotive.trim();
+
     const { data: colData } = await supabase.from('columnas').select('nombre').eq('nombre', 'Cancelado').single();
     if (!colData) {
       const { error: insErr } = await supabase.from('columnas').insert([{ nombre: 'Cancelado', orden: 999 }]);
       if (insErr) {
         setMsg({ text: 'Error creando estado: ' + insErr.message, type: 'error' });
-        setConfirmDelete(false);        return;
+        setConfirmDelete(false);
+        return;
       }
     }
 
-    const { error } = await supabase.from('proyectos').update({ estado: 'Cancelado', motivo_cancelacion: cancelMotive }).eq('id', proyectoId);
+    const { error } = await supabase
+      .from('proyectos')
+      .update({ estado: 'Cancelado', motivo_cancelacion: motivoFinal || null, fecha_ultima_actualizacion: new Date().toISOString() })
+      .eq('id', proyectoId);
+
     if (!error) {
-      await logAudit(session, 'Canceló proyecto', { proyecto_id: proyectoId, titulo: proyecto.titulo, motivo: cancelMotive });
-      onProjectDeleted(proyectoId);
+      await logAudit(session, 'Canceló proyecto', { proyecto_id: proyectoId, titulo: proyecto.titulo, motivo: motivoFinal || null });
+      onProjectDeleted?.(proyectoId);
       onClose();
     } else {
-      console.error("Error al cancelar:", error);
       setConfirmDelete(false);
       setMsg({ text: 'Error al cancelar: ' + error.message, type: 'error' });
       setTimeout(() => setMsg({ text: '', type: '' }), 5000);
@@ -661,24 +716,18 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   };
 
   const handleFileUpload = async (e) => {
-    let file = e.target.files[0];
+    let file = e.target?.files?.[0];
+    if (e.target && 'value' in e.target) e.target.value = '';
     if (!file) return;
 
     setUploadingFile(true);
-    setMsg({ text: 'Comprimiendo...', type: 'info' });
+    setMsg({ text: 'Procesando archivo...', type: 'info' });
 
-    if (file.type.startsWith('image/')) {
-      try {
-        const options = {
-          maxSizeMB: 0.5,
-          maxWidthOrHeight: 1600,
-          useWebWorker: true
-        };
-        const compressedBlob = await imageCompression(file, options);
-        file = new File([compressedBlob], file.name, { type: compressedBlob.type });
-      } catch (err) {
-        console.error("Error comprimiendo:", err);
-      }
+    if (isImageFile(file)) {
+      file = await prepareImageFile(file, {
+        maxSizeMB: 0.6,
+        maxWidthOrHeight: 1600
+      });
     }
 
     setMsg({ text: 'Subiendo...', type: 'info' });
@@ -781,7 +830,7 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
   const isAsistenteOperaciones = isMaster || roleNormalized.includes('asistente de operaciones') || roleNormalized.includes('producci');
 
   // El Asistente de operaciones y Masterusuario tienen los máximos privilegios
-  const isLiderTriada = isMaster || isDirectorComercial || isGerenteOperaciones || isAsistenteOperaciones || roleNormalized.includes('operaciones');
+  const isLiderTriada = isMaster || isMasterRol(authProfile?.rol) || isBoardManager(authProfile?.rol) || isDirectorComercial || isGerenteOperaciones || isAsistenteOperaciones || roleNormalized.includes('operaciones');
   const canAssignEncargados = isMaster || isLiderTriada || isLiderAdmin;
 
   const formatRole = (r) => {
@@ -851,423 +900,565 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
     }
   }
 
+  const getInitials = (name) => {
+    const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  };
+
+  const totalMateriales = (proyecto.materiales || []).length;
+  const boughtMateriales = (proyecto.materiales || []).filter((m) => m.comprado).length;
+  const totalArchivos = (proyecto.archivos || []).length;
+  const totalComentarios = comentarios.length;
+  const hasMotiveBanner =
+    (proyecto.estado?.toLowerCase().includes('espera') ||
+      proyecto.estado?.toLowerCase().includes('pausa') ||
+      proyecto.estado === 'Archivado' ||
+      proyecto.estado === 'Cancelado') &&
+    Boolean(proyecto.motivo_cancelacion);
+  const hasTopBanner = Boolean(hasMotiveBanner || msg.text);
+
+  const renderEncargadosBlock = () => (
+    <>
+      <div className={styles.encargadosList}>
+        {(proyecto.encargados || []).map((enc, idx) => (
+          <div key={idx} className={styles.encargadoTag}>
+            <span className={styles.encAvatar}>{getInitials(enc.nombre)}</span>
+            <div className={styles.encTextCol}>
+              <span className={styles.encName} title={enc.nombre}>{enc.nombre}</span>
+              <span className={styles.encRole}>{formatRole(enc.rol)}</span>
+            </div>
+            {isLiderTriada && (
+              <button
+                type="button"
+                className={styles.encRemoveBtn}
+                title="Quitar del equipo"
+                onClick={async () => {
+                  const encs = (proyecto.encargados || []).filter((_, i) => i !== idx);
+                  setProyecto((prev) => ({ ...prev, encargados: encs }));
+                  await handleChange('encargados', encs);
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        ))}
+        {(proyecto.encargados || []).length === 0 && (
+          <span className={styles.emptyInline}>Nadie asignado aún.</span>
+        )}
+      </div>
+
+      {(isLiderTriada || (proyecto.encargados || []).some((e) => e.id === session?.user?.id)) && (
+        <AssignEmployeeSelect
+          onSelect={async (newEnc) => {
+            const encs = [...(proyecto.encargados || []), newEnc];
+            setProyecto((prev) => ({ ...prev, encargados: encs }));
+            await handleChange('encargados', encs);
+          }}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={e => e.stopPropagation()}>
-        <button className={styles.btnClose} onClick={onClose}>
-          <X size={24} />
-        </button>
-
+      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         {/* HEADER */}
-        <div className={styles.header}>
-          <Layout className={styles.icon} size={24} />
-          <div className={styles.titleWrapper}>
-            <textarea 
-              className={styles.titleInput} 
-              value={proyecto.titulo} 
-              rows={1}
-              ref={(el) => {
-                if (el) {
-                  el.style.height = 'auto';
-                  el.style.height = el.scrollHeight + 'px';
-                }
-              }}
-              onChange={(e) => {
-                e.target.style.height = 'auto';
-                e.target.style.height = e.target.scrollHeight + 'px';
-                setProyecto(prev => ({ ...prev, titulo: e.target.value }));
-              }}
-              onBlur={(e) => handleChange('titulo', e.target.value)}
-            />
-            <p className={styles.subtitle}>
-              en la lista 
-              <CustomSelect 
-                value={proyecto.estado} 
+        <header className={styles.header}>
+          <div className={styles.headerTopRow}>
+            <div className={styles.titleWrapper}>
+              <textarea
+                className={styles.titleInput}
+                value={proyecto.titulo}
+                rows={1}
+                ref={(el) => {
+                  if (el) {
+                    el.style.height = 'auto';
+                    el.style.height = el.scrollHeight + 'px';
+                  }
+                }}
+                onChange={(e) => {
+                  e.target.style.height = 'auto';
+                  e.target.style.height = e.target.scrollHeight + 'px';
+                  setProyecto((prev) => ({ ...prev, titulo: e.target.value }));
+                }}
+                onBlur={(e) => handleChange('titulo', e.target.value)}
+              />
+            </div>
+
+            <button type="button" className={styles.btnClose} onClick={onClose} aria-label="Cerrar">
+              <X size={20} />
+            </button>
+          </div>
+
+          <div className={styles.headerMetaBar}>
+            <div className={styles.phaseWrap}>
+              <CustomSelect
+                value={proyecto.estado}
                 options={estados}
                 onChange={(val) => handleChange('estado', val)}
               />
-            </p>
-          </div>
-        </div>
-        
-        {esEstancado && (
-          <div className={styles.stalledAlert}>
-            <AlertTriangle size={18} />
-            <span>Este proyecto no ha tenido movimiento en <strong>{diasEstancado} días</strong>.</span>
-          </div>
-        )}
 
-        {diasEstimadosNota !== null && (
-           <div style={{ padding: '0.65rem 1rem', background: '#eff6ff', borderRadius: '0 7px 7px 0', borderLeft: '3px solid #3b82f6', marginBottom: '1rem', display: 'flex', alignItems: 'center', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-             <span style={{ fontSize: '0.88rem', color: '#1d4ed8', fontWeight: 500, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-               Días estimados para terminar esta fase: <strong style={{ color: '#1e3a8a' }}>{diasEstimadosNota} días</strong>
-             </span>
-           </div>
-        )}
+              {diasEstimadosNota !== null && (
+                <span className={`${styles.metaTag} ${styles.info}`}>
+                  <Clock size={13} /> {diasEstimadosNota}d estimados
+                </span>
+              )}
 
-        {(proyecto.estado?.toLowerCase().includes('espera') || proyecto.estado?.toLowerCase().includes('pausa') || proyecto.estado === 'Archivado' || proyecto.estado === 'Cancelado') && proyecto.motivo_cancelacion && (
-           <div style={{ padding: '0.65rem 1rem', background: '#fffbeb', borderRadius: '0 7px 7px 0', borderLeft: '3px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '0.2rem', marginBottom: '1rem', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-             <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.07em' }}>Motivo ({proyecto.estado})</span>
-             <span style={{ fontSize: '0.9rem', color: '#78350f', fontStyle: 'italic', lineHeight: '1.45', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>"{proyecto.motivo_cancelacion}"</span>
-           </div>
-        )}
+              {esEstancado && (
+                <span className={`${styles.metaTag} ${styles.warn}`}>
+                  <AlertTriangle size={13} /> Sin movimiento {diasEstancado}d
+                </span>
+              )}
+            </div>
 
-        <div className={styles.content}>
-          {/* COLUMNA PRINCIPAL */}
-          <div className={styles.mainCol}>
-            {/* INFO DEL CLIENTE */}
-            <div className={styles.section}>
-              <div className={styles.sectionContent}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <h3 style={{ margin: 0 }}>Datos del Cliente</h3>
-                  <button 
-                    onClick={() => setIsEditingClient(!isEditingClient)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }}
+            <div className={styles.mobileQuickBar}>
+              {proyecto.estado !== 'Cancelado' && (
+                <button
+                  type="button"
+                  className={`${styles.quickBtn} ${styles.quickNavy}`}
+                  onClick={() => setShowLevantamiento(true)}
+                >
+                  <FileText size={15} />
+                  <span>Levantamiento</span>
+                </button>
+              )}
+              <button type="button" className={styles.quickBtn} onClick={handleWhatsAppCliente} title="WhatsApp Cliente">
+                <MessageCircle size={15} color="#28A76E" />
+                <span>Cliente</span>
+              </button>
+
+              {isLiderTriada && (
+                <div className={styles.menuWrap}>
+                  <button
+                    type="button"
+                    className={styles.quickBtn}
+                    onClick={() => setShowActionsMenu((v) => !v)}
+                    aria-label="Más acciones"
                   >
-                    {isEditingClient ? <Check size={18} color="#22c55e" /> : <Edit2 size={18} />}
+                    <MoreVertical size={16} />
                   </button>
-                </div>
-                
-                {isEditingClient ? (
-                  <div className={styles.clientInfoBox} style={{ border: 'none', padding: 0, margin: 0, background: 'transparent' }}>
-                    <div className={styles.clientField}>
-                      <label>Cliente (Empresa):</label>
-                      <input 
-                        type="text" 
-                        value={proyecto.cliente_empresa || ''} 
-                        placeholder="Ej. Hato Grill"
-                        onChange={(e) => setProyecto(prev => ({ ...prev, cliente_empresa: e.target.value }))}
-                        onBlur={(e) => handleChange('cliente_empresa', e.target.value)}
-                      />
-
-                      <label>Persona de Contacto:</label>
-                      <input 
-                        type="text" 
-                        value={proyecto.cliente_nombre || ''} 
-                        placeholder="Nombre del Contacto"
-                        onChange={(e) => setProyecto(prev => ({ ...prev, cliente_nombre: e.target.value }))}
-                        onBlur={(e) => handleChange('cliente_nombre', e.target.value)}
-                      />
-                    </div>
-                    <div className={styles.clientField}>
-                      <label>Teléfono:</label>
-                      <input 
-                        type="text" 
-                        value={proyecto.cliente_telefono || ''} 
-                        placeholder="Número (Ej: +58414...)"
-                        onChange={(e) => setProyecto(prev => ({ ...prev, cliente_telefono: e.target.value }))}
-                        onBlur={(e) => handleChange('cliente_telefono', e.target.value)}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className={styles.clientSummaryGrid}>
-                    <div className={styles.clientSummaryItem}>
-                      <span className={styles.clientSummaryLabel}>Cliente (Empresa)</span>
-                      <span className={styles.clientSummaryValue}>{proyecto.cliente_empresa || '—'}</span>
-                    </div>
-                    <div className={styles.clientSummaryItem}>
-                      <span className={styles.clientSummaryLabel}>Persona de Contacto</span>
-                      <span className={styles.clientSummaryValue}>{proyecto.cliente_nombre || '—'}</span>
-                    </div>
-                    <div className={styles.clientSummaryItem}>
-                      <span className={styles.clientSummaryLabel}>Teléfono</span>
-                      <span className={styles.clientSummaryValue}>{proyecto.cliente_telefono || '—'}</span>
-                    </div>
-                    {proyecto.fecha_entrega && (
-                      <div className={styles.clientSummaryItem}>
-                        <span className={styles.clientSummaryLabel}>Fecha de Entrega</span>
-                        <span className={styles.clientSummaryValue} style={{ fontWeight: 600 }}>{formatDateVE(proyecto.fecha_entrega)}</span>
+                  {showActionsMenu && (
+                    <>
+                      <div className={styles.menuBackdrop} onClick={() => setShowActionsMenu(false)} />
+                      <div className={styles.menuDropdown}>
+                        {proyecto.estado !== 'Archivado' && (
+                          <button
+                            type="button"
+                            className={styles.warnItem}
+                            onClick={() => { setShowActionsMenu(false); setConfirmArchive(true); }}
+                          >
+                            <Archive size={15} /> Archivar proyecto
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.dangerItem}
+                          onClick={() => { setShowActionsMenu(false); setConfirmDelete(true); }}
+                        >
+                          <Trash2 size={15} /> Cancelar proyecto
+                        </button>
                       </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* DESCRIPCIÓN */}
-            <div className={styles.section}>
-              <div className={styles.sectionContent}>
-                <h3><AlignLeft className={styles.icon} size={20} /> Descripción</h3>
-                <textarea 
-                  className={styles.textareaBox}
-                  placeholder="Añadir una descripción más detallada..."
-                  value={proyecto.notas || ''}
-                  onChange={(e) => setProyecto(prev => ({ ...prev, notas: e.target.value }))}
-                  onBlur={(e) => handleChange('notas', e.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* CHECKLIST DE MATERIALES */}
-            <div className={styles.section} style={{ flexGrow: 1 }}>
-              <div className={styles.sectionContent} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <h3 style={{ margin: 0 }}><CheckSquare className={styles.icon} size={20} /> Lista de Materiales y Tareas</h3>
-                  
-                  {canCheckMateriales ? (
-                    <span style={{ fontSize: '0.75rem', color: '#16a34a', background: '#dcfce7', padding: '0.2rem 0.5rem', borderRadius: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <Check size={12} /> Permiso para compras
-                    </span>
-                  ) : (
-                    <span style={{ fontSize: '0.75rem', color: '#64748b', background: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '12px', fontWeight: 500 }}>
-                      Solo lectura
-                    </span>
+                    </>
                   )}
                 </div>
+              )}
+            </div>
+          </div>
+        </header>
 
-                {/* ENCARGADO(S) DE MATERIALES (Visible para Director Comercial, Gerente de Operaciones, Asistente de Operaciones y Líder Administrativo y RRHH) */}
-                {canAssignEncargados ? (
-                  <div className={styles.materialsEncargadosBox}>
-                    <div className={styles.materialsEncargadosHeader}>
-                      <span className={styles.materialsEncargadosLabel}>
-                        <Users size={15} /> Encargado(s) de Compras / Materiales:
-                      </span>
+        {hasTopBanner && (
+          <div className={styles.alertsWrap}>
+            {msg.text && (
+              <div className={`${styles.alertStrip} ${styles[msg.type] || styles.info}`}>
+                <span>{msg.text}</span>
+              </div>
+            )}
+            {hasMotiveBanner && (
+              <div className={`${styles.alertStrip} ${styles.warn}`}>
+                <span><strong>Motivo ({proyecto.estado}):</strong> {proyecto.motivo_cancelacion}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <nav className={styles.tabBar} aria-label="Secciones del proyecto">
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'resumen' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('resumen')}
+          >
+            <AlignLeft size={16} />
+            <span>Resumen</span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'avance' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('avance')}
+          >
+            <CheckSquare size={16} />
+            <span>Avance y Materiales</span>
+            {totalMateriales > 0 && (
+              <span className={styles.tabCount}>{boughtMateriales}/{totalMateriales}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'archivos' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('archivos')}
+          >
+            <Paperclip size={16} />
+            <span>Archivos</span>
+            <span className={styles.tabCount}>{totalArchivos}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === 'comentarios' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('comentarios')}
+          >
+            <MessageSquare size={16} />
+            <span>Comentarios</span>
+            <span className={styles.tabCount}>{totalComentarios}</span>
+          </button>
+        </nav>
+
+        <div className={styles.bodyShell}>
+          <div className={styles.mainPane}>
+            {activeTab === 'resumen' && (
+              <>
+                <section className={styles.block}>
+                  <div className={styles.blockHeader}>
+                    <h3>Datos del cliente</h3>
+                    <button
+                      type="button"
+                      className={`${styles.editToggleBtn} ${isEditingClient ? styles.saving : ''}`}
+                      onClick={() => setIsEditingClient(!isEditingClient)}
+                    >
+                      {isEditingClient ? <><Check size={14} /> Listo</> : <><Edit2 size={14} /> Editar</>}
+                    </button>
+                  </div>
+
+                  {isEditingClient ? (
+                    <div className={styles.clientInfoBox}>
+                      <div className={styles.clientField}>
+                        <label>Empresa</label>
+                        <input
+                          type="text"
+                          value={proyecto.cliente_empresa || ''}
+                          placeholder="Ej. Hato Grill"
+                          onChange={(e) => setProyecto((prev) => ({ ...prev, cliente_empresa: e.target.value }))}
+                          onBlur={(e) => handleChange('cliente_empresa', e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.clientField}>
+                        <label>Persona de contacto</label>
+                        <input
+                          type="text"
+                          value={proyecto.cliente_nombre || ''}
+                          placeholder="Nombre del contacto"
+                          onChange={(e) => setProyecto((prev) => ({ ...prev, cliente_nombre: e.target.value }))}
+                          onBlur={(e) => handleChange('cliente_nombre', e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.clientField}>
+                        <label>Teléfono</label>
+                        <input
+                          type="text"
+                          value={proyecto.cliente_telefono || ''}
+                          placeholder="+58414..."
+                          onChange={(e) => setProyecto((prev) => ({ ...prev, cliente_telefono: e.target.value }))}
+                          onBlur={(e) => handleChange('cliente_telefono', e.target.value)}
+                        />
+                      </div>
                     </div>
-
-                    <div className={styles.materialsEncargadosList}>
-                      {encargadosMateriales.map((enc, idx) => (
-                        <div key={idx} className={styles.materialsEncargadoChip}>
-                          <span className={styles.chipName}>{enc.nombre}</span>
-                          {enc.rol && <span className={styles.chipRole}>{formatRole(enc.rol)}</span>}
-                          <button 
-                            type="button" 
-                            className={styles.chipRemoveBtn}
-                            title="Quitar de encargados de materiales"
-                            onClick={() => handleRemoveMaterialEncargado(idx)}
-                          >
-                            <X size={12} />
-                          </button>
+                  ) : (
+                    <div className={styles.clientSummaryGrid}>
+                      <div className={styles.clientSummaryItem}>
+                        <span className={styles.clientSummaryLabel}>Empresa</span>
+                        <span className={styles.clientSummaryValue}>{proyecto.cliente_empresa || '—'}</span>
+                      </div>
+                      <div className={styles.clientSummaryItem}>
+                        <span className={styles.clientSummaryLabel}>Contacto</span>
+                        <span className={styles.clientSummaryValue}>{proyecto.cliente_nombre || '—'}</span>
+                      </div>
+                      <div className={styles.clientSummaryItem}>
+                        <span className={styles.clientSummaryLabel}>Teléfono</span>
+                        <span className={styles.clientSummaryValue}>{proyecto.cliente_telefono || '—'}</span>
+                      </div>
+                      {proyecto.fecha_entrega && (
+                        <div className={styles.clientSummaryItem}>
+                          <span className={styles.clientSummaryLabel}>Fecha de entrega</span>
+                          <span className={styles.clientSummaryValue}>{formatDateVE(proyecto.fecha_entrega)}</span>
                         </div>
-                      ))}
-
-                      {encargadosMateriales.length === 0 && (
-                        <span className={styles.materialsNoEncargadosText}>
-                          Sin comprador asignado aún.
-                        </span>
                       )}
                     </div>
+                  )}
+                </section>
 
-                    <div className={styles.materialsAssignRow}>
-                      <select
-                        value={selectedMaterialEmpId}
-                        onChange={(e) => setSelectedMaterialEmpId(e.target.value)}
-                        className={styles.materialsEmpSelect}
+                <section className={styles.block}>
+                  <div className={styles.blockHeader}>
+                    <h3>Descripción y notas</h3>
+                  </div>
+                  <textarea
+                    className={styles.textareaBox}
+                    placeholder="Añadir detalles técnicos, medidas o instrucciones..."
+                    value={notasDraft}
+                    onFocus={() => { notasFocusedRef.current = true; }}
+                    onChange={(e) => setNotasDraft(e.target.value)}
+                    onBlur={() => {
+                      notasFocusedRef.current = false;
+                      const merged = mergeSystemTags(notasDraft, proyecto.notas);
+                      setProyecto((prev) => ({ ...prev, notas: merged }));
+                      handleChange('notas', merged);
+                    }}
+                  />
+                </section>
+
+                <section className={`${styles.block} ${styles.mobileOnlySection}`}>
+                  <div className={styles.blockHeader}>
+                    <h3>Equipo encargado</h3>
+                  </div>
+                  {renderEncargadosBlock()}
+                </section>
+              </>
+            )}
+
+            {activeTab === 'avance' && (
+              <>
+                <section className={styles.block}>
+                  <div className={styles.blockHeader}>
+                    <h3>Lista de materiales</h3>
+                    {canCheckMateriales ? (
+                      <span className={`${styles.permTag} ${styles.allowed}`}>
+                        <Check size={12} /> Compras habilitadas
+                      </span>
+                    ) : (
+                      <span className={`${styles.permTag} ${styles.readonly}`}>
+                        Solo lectura
+                      </span>
+                    )}
+                  </div>
+
+                  {canAssignEncargados ? (
+                    <div className={styles.inlineAssignBox}>
+                      <span className={styles.inlineAssignLabel}>
+                        <Users size={14} /> Encargado de compras
+                      </span>
+                      <div className={styles.chipsList}>
+                        {encargadosMateriales.map((enc, idx) => (
+                          <div key={idx} className={styles.personChip}>
+                            <span className={styles.chipName}>{enc.nombre}</span>
+                            {enc.rol && <span className={styles.chipRole}>{formatRole(enc.rol)}</span>}
+                            <button
+                              type="button"
+                              title="Quitar encargado"
+                              onClick={() => handleRemoveMaterialEncargado(idx)}
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ))}
+                        {encargadosMateriales.length === 0 && (
+                          <span className={styles.emptyInline}>Sin comprador asignado.</span>
+                        )}
+                      </div>
+                      <div className={styles.assignRow}>
+                        <select
+                          value={selectedMaterialEmpId}
+                          onChange={(e) => setSelectedMaterialEmpId(e.target.value)}
+                        >
+                          <option value="">Asignar comprador...</option>
+                          {empleadosList
+                            .filter((emp) => !encargadosMateriales.some((enc) => (enc.user_id || enc.id) === emp.id))
+                            .map((emp) => (
+                              <option key={emp.id} value={emp.id}>
+                                {emp.nombre || emp.email} ({emp.rol || 'General'})
+                              </option>
+                            ))}
+                          <option value="externo">Persona externa...</option>
+                        </select>
+                        {selectedMaterialEmpId === 'externo' && (
+                          <input
+                            type="text"
+                            placeholder="Nombre del comprador..."
+                            value={manualMaterialEmpName}
+                            onChange={(e) => setManualMaterialEmpName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddMaterialEncargado();
+                              }
+                            }}
+                          />
+                        )}
+                        {selectedMaterialEmpId && (
+                          <button type="button" onClick={handleAddMaterialEncargado}>
+                            Asignar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    encargadosMateriales.length > 0 && (
+                      <div className={styles.readonlyAssignLine}>
+                        <Users size={15} color="var(--gold-luxury)" />
+                        <span>Compras: <strong>{encargadosMateriales.map((e) => e.nombre).join(', ')}</strong></span>
+                      </div>
+                    )
+                  )}
+
+                  {totalMateriales > 0 && (
+                    <div className={styles.progressWrap}>
+                      <div className={styles.progressBar}>
+                        <div
+                          className={`${styles.progressFill} ${progressPercent === 100 ? styles.progressComplete : ''}`}
+                          style={{ width: `${progressPercent}%` }}
+                        />
+                      </div>
+                      <span className={styles.progressPct}>{progressPercent}%</span>
+                    </div>
+                  )}
+
+                  <div className={styles.checklist}>
+                    {(proyecto.materiales || []).map((mat, index) => (
+                      <label
+                        key={index}
+                        className={`${styles.checkItem} ${!canCheckMateriales ? styles.disabledCheckItem : ''}`}
+                        onClick={(e) => {
+                          if (!canCheckMateriales) {
+                            e.preventDefault();
+                            setMsg({
+                              text: 'Solo el encargado de materiales asignado o Administración pueden marcar compras.',
+                              type: 'error'
+                            });
+                            setTimeout(() => setMsg({ text: '', type: '' }), 4000);
+                          }
+                        }}
                       >
-                        <option value="">+ Asignar comprador / encargado...</option>
-                        {empleadosList
-                          .filter(emp => !encargadosMateriales.some(enc => (enc.user_id || enc.id) === emp.id))
-                          .map(emp => (
-                            <option key={emp.id} value={emp.id}>
-                              {emp.nombre || emp.email} ({emp.rol || 'General'})
-                            </option>
-                          ))
-                        }
-                        <option value="externo">+ Persona externa o personalizada...</option>
-                      </select>
-
-                      {selectedMaterialEmpId === 'externo' && (
-                        <input 
-                          type="text"
-                          placeholder="Nombre del comprador..."
-                          value={manualMaterialEmpName}
-                          onChange={(e) => setManualMaterialEmpName(e.target.value)}
-                          className={styles.materialsManualInput}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddMaterialEncargado();
+                        <input
+                          type="checkbox"
+                          checked={mat.comprado || false}
+                          disabled={!canCheckMateriales}
+                          onChange={async (e) => {
+                            if (!canCheckMateriales) return;
+                            const mats = (proyecto.materiales || []).map((m) => ({ ...m }));
+                            mats[index].comprado = e.target.checked;
+                            const isAllBought = mats.length > 0 && mats.every((m) => m.comprado);
+                            await handleMultipleChange({ materiales: mats, materiales_comprados: isAllBought });
+                            const current = proyectoRef.current || proyecto;
+                            if (isAllBought && (current?.estado?.toLowerCase().includes('logística') || current?.estado?.toLowerCase().includes('material'))) {
+                              promptAutoAdvance('En Fabricación', 'Materiales en almacén / comprados', { materiales: mats, materiales_comprados: true });
                             }
                           }}
                         />
-                      )}
-
-                      {selectedMaterialEmpId && (
-                        <button
-                          type="button"
-                          className={styles.materialsAssignBtn}
-                          onClick={handleAddMaterialEncargado}
-                        >
-                          Asignar
-                        </button>
-                      )}
-                    </div>
+                        <span className={mat.comprado ? styles.checkedText : ''}>{mat.nombre}</span>
+                        {canCheckMateriales && (
+                          <button
+                            type="button"
+                            className={styles.btnDeleteMat}
+                            onClick={async (e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const mats = (proyecto.materiales || []).filter((_, i) => i !== index);
+                              const isAllBought = mats.length > 0 && mats.every((m) => m.comprado);
+                              await handleMultipleChange({ materiales: mats, materiales_comprados: isAllBought });
+                              const current = proyectoRef.current || proyecto;
+                              if (isAllBought && (current?.estado?.toLowerCase().includes('logística') || current?.estado?.toLowerCase().includes('material'))) {
+                                promptAutoAdvance('En Fabricación', 'Materiales en almacén / comprados', { materiales: mats, materiales_comprados: true });
+                              }
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </label>
+                    ))}
                   </div>
-                ) : (
-                  encargadosMateriales.length > 0 && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: '#475569', marginBottom: '0.75rem', background: '#f8fafc', padding: '0.35rem 0.65rem', borderRadius: '6px', border: '1px solid #e2e8f0', flexWrap: 'wrap', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
-                      <Users size={14} color="#3b82f6" style={{ flexShrink: 0 }} />
-                      <span style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>Encargado de compras: <strong style={{ color: '#0f172a' }}>{encargadosMateriales.map(e => e.nombre).join(', ')}</strong></span>
-                    </div>
-                  )
-                )}
-                
-                <div className={styles.progressBar}>
-                  <div 
-                    className={`${styles.progressFill} ${progressPercent === 100 ? styles.progressComplete : ''}`} 
-                    style={{ width: `${progressPercent}%` }}
-                  ></div>
-                </div>
 
-                <div className={styles.checklist}>
-                  {(proyecto.materiales || []).map((mat, index) => (
-                    <label 
-                      key={index} 
-                      className={`${styles.checkItem} ${!canCheckMateriales ? styles.disabledCheckItem : ''}`}
-                      onClick={(e) => {
-                        if (!canCheckMateriales) {
+                  <div className={styles.addMaterialBox}>
+                    <input
+                      type="text"
+                      placeholder="Añadir material (Ej. Acrílico 3mm...)"
+                      id="new-material-input"
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter') {
                           e.preventDefault();
-                          setMsg({
-                            text: 'Solo el encargado de materiales asignado o el Líder Administrativo y RRHH pueden marcar o desmarcar compras.',
-                            type: 'error'
-                          });
-                          setTimeout(() => setMsg({ text: '', type: '' }), 4000);
+                          if (e.target.value.trim()) {
+                            const mats = [...(proyecto.materiales || []), { nombre: e.target.value.trim(), comprado: false }];
+                            await handleMultipleChange({ materiales: mats, materiales_comprados: false });
+                            e.target.value = '';
+                          }
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const input = document.getElementById('new-material-input');
+                        if (input && input.value.trim()) {
+                          const mats = [...(proyecto.materiales || []), { nombre: input.value.trim(), comprado: false }];
+                          await handleMultipleChange({ materiales: mats, materiales_comprados: false });
+                          input.value = '';
                         }
                       }}
                     >
-                      <input 
-                        type="checkbox" 
-                        checked={mat.comprado || false} 
-                        disabled={!canCheckMateriales}
-                        title={!canCheckMateriales ? "Permiso requerido: Encargado de materiales o Líder Administrativo y RRHH" : ""}
-                        onChange={async (e) => {
-                          if (!canCheckMateriales) return;
-                          const mats = (proyecto.materiales || []).map(m => ({...m}));
-                          mats[index].comprado = e.target.checked;
-                          
-                          let isAllBought = false;
-                          if (mats.length > 0 && mats.every(m => m.comprado)) {
-                            isAllBought = true;
-                          }
+                      Agregar
+                    </button>
+                  </div>
+                </section>
 
-                          await handleMultipleChange({ materiales: mats, materiales_comprados: isAllBought });
-                          const current = proyectoRef.current || proyecto;
-                          if (isAllBought && (current?.estado?.toLowerCase().includes('logística') || current?.estado?.toLowerCase().includes('material'))) {
-                            promptAutoAdvance('En Fabricación', 'Materiales en almacén / comprados', { materiales: mats, materiales_comprados: true });
-                          }
-                        }}
-                      />
-                      <span className={mat.comprado ? styles.checkedText : ''}>{mat.nombre}</span>
-                      {canCheckMateriales && (
-                        <button className={styles.btnDeleteMat} onClick={async (e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const mats = (proyecto.materiales || []).filter((_, i) => i !== index);
-                          
-                          let isAllBought = false;
-                          if (mats.length > 0 && mats.every(m => m.comprado)) {
-                            isAllBought = true;
-                          }
-                          
-                          await handleMultipleChange({ materiales: mats, materiales_comprados: isAllBought });
-                          const current = proyectoRef.current || proyecto;
-                          if (isAllBought && (current?.estado?.toLowerCase().includes('logística') || current?.estado?.toLowerCase().includes('material'))) {
-                            promptAutoAdvance('En Fabricación', 'Materiales en almacén / comprados', { materiales: mats, materiales_comprados: true });
-                          }
-                        }}><Trash2 size={14}/></button>
-                      )}
-                    </label>
-                  ))}
-                </div>
+                <section className={styles.block}>
+                  <div className={styles.blockHeader}>
+                    <h3>Diseño, instalación y pago</h3>
+                  </div>
 
-                <div className={styles.addMaterialBox}>
-                  <input 
-                    type="text" 
-                    placeholder="Ej. Acrílico 3mm..."
-                    id="new-material-input"
-                    onKeyDown={async (e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        if (e.target.value.trim()) {
-                          const mats = [...(proyecto.materiales || []), { nombre: e.target.value.trim(), comprado: false }];
-                          await handleMultipleChange({ materiales: mats, materiales_comprados: false });
-                          e.target.value = '';
-                        }
-                      }
-                    }}
-                  />
-                  <button onClick={async () => {
-                    const input = document.getElementById('new-material-input');
-                    if (input.value.trim()) {
-                      const mats = [...(proyecto.materiales || []), { nombre: input.value.trim(), comprado: false }];
-                      await handleMultipleChange({ materiales: mats, materiales_comprados: false });
-                      input.value = '';
-                    }
-                  }}>Agregar</button>
-                </div>
-
-                <div className={styles.checklist} style={{ marginTop: 'auto', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
-                  <h4 style={{ color: '#64748b', fontSize: '0.85rem', marginBottom: '0.75rem', textTransform: 'uppercase' }}>Hitos Requeridos para Avanzar</h4>
-                  
-                  <label className={styles.checkItem}>
-                    <input type="checkbox" checked={!!proyecto.presupuesto_aprobado} onChange={async (e) => {
-                      const checked = e.target.checked;
-                      await handleChange('presupuesto_aprobado', checked);
-                      const current = proyectoRef.current || proyecto;
-                      if (checked && current?.estado?.toLowerCase().includes('levantamiento')) {
-                        promptAutoAdvance('Diseño y Aprobación', 'Presupuesto aprobado por el cliente', { presupuesto_aprobado: true });
-                      }
-                    }}/> <span>Presupuesto aprobado por el cliente</span>
-                  </label>
-
-                  {/* SECCIÓN Y ENCARGADO DE DISEÑO */}
-                  <div className={styles.disenoMilestoneBox}>
-                    <div className={styles.disenoHeaderRow}>
-                      <span className={styles.disenoHeaderLabel}>
-                        <Palette size={15} /> Encargado(s) de Diseño:
-                      </span>
-                      {encargadosDiseno.length > 0 ? (
-                        <div className={styles.disenoChipsList}>
-                          {encargadosDiseno.map((enc, idx) => (
-                            <div key={idx} className={styles.disenoChip}>
-                              <span className={styles.chipName}>{enc.nombre}</span>
-                              {enc.rol && <span className={styles.chipRole}>{formatRole(enc.rol)}</span>}
-                              {canAssignEncargados && (
-                                <button 
-                                  type="button" 
-                                  className={styles.chipRemoveBtn}
-                                  title="Quitar diseñador"
-                                  onClick={() => handleRemoveDisenoEncargado(idx)}
-                                >
-                                  <X size={12} />
-                                </button>
-                              )}
-                            </div>
-                          ))}
+                  <div className={styles.inlineAssignBox}>
+                    <span className={styles.inlineAssignLabel}>
+                      <Palette size={14} /> Encargado de diseño
+                    </span>
+                    <div className={styles.chipsList}>
+                      {encargadosDiseno.map((enc, idx) => (
+                        <div key={idx} className={styles.personChip}>
+                          <span className={styles.chipName}>{enc.nombre}</span>
+                          {enc.rol && <span className={styles.chipRole}>{formatRole(enc.rol)}</span>}
+                          {canAssignEncargados && (
+                            <button type="button" title="Quitar diseñador" onClick={() => handleRemoveDisenoEncargado(idx)}>
+                              <X size={12} />
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <span style={{ fontSize: '0.8rem', color: '#a21caf', fontStyle: 'italic' }}>
-                          Sin diseñador asignado aún
-                        </span>
+                      ))}
+                      {encargadosDiseno.length === 0 && (
+                        <span className={styles.emptyInline}>Sin diseñador asignado.</span>
                       )}
                     </div>
 
                     {canAssignEncargados && (
-                      <div className={styles.disenoAssignRow}>
+                      <div className={styles.assignRow}>
                         <select
                           value={selectedDisenoEmpId}
                           onChange={(e) => setSelectedDisenoEmpId(e.target.value)}
-                          className={styles.disenoEmpSelect}
                         >
-                          <option value="">+ Asignar Diseñador...</option>
+                          <option value="">Asignar diseñador...</option>
                           {empleadosList
-                            .filter(emp => !encargadosDiseno.some(enc => (enc.user_id || enc.id) === emp.id))
-                            .map(emp => (
+                            .filter((emp) => !encargadosDiseno.some((enc) => (enc.user_id || enc.id) === emp.id))
+                            .map((emp) => (
                               <option key={emp.id} value={emp.id}>
                                 {emp.nombre || emp.email} ({emp.rol || 'General'})
                               </option>
-                            ))
-                          }
-                          <option value="externo">+ Diseñador externo...</option>
+                            ))}
+                          <option value="externo">Diseñador externo...</option>
                         </select>
-
                         {selectedDisenoEmpId === 'externo' && (
-                          <input 
+                          <input
                             type="text"
                             placeholder="Nombre del diseñador..."
                             value={manualDisenoEmpName}
                             onChange={(e) => setManualDisenoEmpName(e.target.value)}
-                            className={styles.disenoManualInput}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
@@ -1276,264 +1467,157 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
                             }}
                           />
                         )}
-
                         {selectedDisenoEmpId && (
-                          <button
-                            type="button"
-                            className={styles.disenoAssignBtn}
-                            onClick={handleAddDisenoEncargado}
-                          >
+                          <button type="button" onClick={handleAddDisenoEncargado}>
                             Asignar
                           </button>
                         )}
                       </div>
                     )}
-
-                    <div className={styles.disenoCheckboxes}>
-                      {/* 1. Diseño aprobado por el cliente */}
-                      <label 
-                        className={`${styles.checkItem} ${!canCheckDiseno ? styles.disabledCheckItem : ''}`}
-                        onClick={(e) => {
-                          if (!canCheckDiseno) {
-                            e.preventDefault();
-                            setMsg({
-                              text: 'Solo el Diseñador asignado o la Dirección/Operaciones (Director Comercial, Gerente de Operaciones, Asistente de Operaciones) pueden marcar la aprobación del diseño.',
-                              type: 'error'
-                            });
-                            setTimeout(() => setMsg({ text: '', type: '' }), 4000);
-                          }
-                        }}
-                      >
-                        <input 
-                          type="checkbox" 
-                          checked={!!proyecto.diseno_aprobado_cliente} 
-                          disabled={!canCheckDiseno}
-                          title={!canCheckDiseno ? "Permiso requerido: Diseñador asignado o Dirección/Operaciones (Director Comercial, Gerente o Asistente de Operaciones)" : ""}
-                          onChange={async (e) => {
-                            if (!canCheckDiseno) return;
-                            const checked = e.target.checked;
-                            const updates = { diseno_aprobado_cliente: checked };
-                            if (!checked && proyecto.diseno_terminado) {
-                              updates.diseno_terminado = false;
-                            }
-                            await handleMultipleChange(updates);
-                          }}
-                        />
-                        <span>Diseño aprobado por el cliente</span>
-                      </label>
-
-                      {/* 2. Diseño terminado */}
-                      <label 
-                        className={`${styles.checkItem} ${!canCheckDiseno ? styles.disabledCheckItem : ''}`}
-                        onClick={(e) => {
-                          if (!canCheckDiseno) {
-                            e.preventDefault();
-                            setMsg({
-                              text: 'Solo el Diseñador asignado o la Dirección/Operaciones (Director Comercial, Gerente de Operaciones, Asistente de Operaciones) pueden marcar el diseño como terminado.',
-                              type: 'error'
-                            });
-                            setTimeout(() => setMsg({ text: '', type: '' }), 4000);
-                          }
-                        }}
-                      >
-                        <input 
-                          type="checkbox" 
-                          checked={!!proyecto.diseno_terminado} 
-                          disabled={!canCheckDiseno}
-                          title={!canCheckDiseno ? "Permiso requerido: Diseñador asignado o Dirección/Operaciones (Director Comercial, Gerente o Asistente de Operaciones)" : ""}
-                          onChange={async (e) => {
-                            if (!canCheckDiseno) return;
-                            const checked = e.target.checked;
-                            if (checked) {
-                              if (!proyecto.diseno_aprobado_cliente) {
-                                setConfirmPrompt({
-                                  title: '¿Diseño Aprobado por el Cliente?',
-                                  message: 'El diseño solo debe marcarse como terminado si el cliente ya lo aprobó formalmente. ¿Confirmas la aprobación del cliente?',
-                                  confirmText: 'Sí, aprobado y terminado',
-                                  cancelText: 'Aún no',
-                                  variant: 'primary',
-                                  onConfirm: async () => {
-                                    await handleMultipleChange({ diseno_aprobado_cliente: true, diseno_terminado: true });
-                                    const current = proyectoRef.current || proyecto;
-                                    if (current?.estado?.toLowerCase().includes('diseño')) {
-                                      promptAutoAdvance('Logística y Materiales', 'Diseño terminado', { diseno_aprobado_cliente: true, diseno_terminado: true });
-                                    }
-                                  }
-                                });
-                                return;
-                              }
-                              await handleChange('diseno_terminado', true);
-                              const current = proyectoRef.current || proyecto;
-                              if (current?.estado?.toLowerCase().includes('diseño')) {
-                                promptAutoAdvance('Logística y Materiales', 'Diseño terminado', { diseno_terminado: true });
-                              }
-                            } else {
-                              await handleChange('diseno_terminado', false);
-                            }
-                          }}
-                        />
-                        <span>Diseño terminado</span>
-                      </label>
-                    </div>
                   </div>
-                  
-                  <label 
-                    className={`${styles.checkItem} ${!canCheckMateriales ? styles.disabledCheckItem : ''}`}
-                    onClick={(e) => {
-                      if (!canCheckMateriales) {
-                        e.preventDefault();
-                        setMsg({
-                          text: 'Solo el encargado de materiales asignado o el Líder Administrativo y RRHH pueden marcar materiales comprados.',
-                          type: 'error'
-                        });
-                        setTimeout(() => setMsg({ text: '', type: '' }), 4000);
-                      }
-                    }}
-                  >
-                    <input 
-                      type="checkbox" 
-                      checked={!!proyecto.materiales_comprados} 
-                      disabled={!canCheckMateriales}
-                      title={!canCheckMateriales ? "Permiso requerido: Encargado de materiales o Líder Administrativo y RRHH" : ""}
-                      onChange={async (e) => {
-                        if (!canCheckMateriales) return;
-                        const checked = e.target.checked;
-                        await handleChange('materiales_comprados', checked);
-                        const current = proyectoRef.current || proyecto;
-                        if (checked && (current?.estado?.toLowerCase().includes('logística') || current?.estado?.toLowerCase().includes('material'))) {
-                          promptAutoAdvance('En Fabricación', 'Materiales en almacén / comprados', { materiales_comprados: true });
+
+                  <div className={styles.checklist}>
+                    <label
+                      className={`${styles.checkItem} ${!canCheckDiseno ? styles.disabledCheckItem : ''}`}
+                      onClick={(e) => {
+                        if (!canCheckDiseno) {
+                          e.preventDefault();
+                          setMsg({ text: 'Solo el Diseñador asignado o Dirección/Operaciones pueden marcar la aprobación del diseño.', type: 'error' });
+                          setTimeout(() => setMsg({ text: '', type: '' }), 4000);
                         }
                       }}
-                    /> <span>Material en almacén / comprado</span>
-                  </label>
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!proyecto.diseno_aprobado_cliente}
+                        disabled={!canCheckDiseno}
+                        onChange={async (e) => {
+                          if (!canCheckDiseno) return;
+                          await handleChange('diseno_aprobado_cliente', e.target.checked);
+                        }}
+                      />
+                      <span>Diseño aprobado por el cliente</span>
+                    </label>
 
-                  <label className={styles.checkItem}>
-                    <input type="checkbox" checked={!!proyecto.fabricado_listo} onChange={async (e) => {
-                      const checked = e.target.checked;
-                      await handleChange('fabricado_listo', checked);
-                      const current = proyectoRef.current || proyecto;
-                      if (checked && current?.estado?.toLowerCase().includes('fabricación')) {
-                        promptAutoAdvance('Instalación y Montaje', 'Fabricado listo', { fabricado_listo: true });
-                      }
-                    }}/> <span>Fabricado listo</span>
-                  </label>
-                  
-                  <div className={styles.checkItem} style={{ padding: '0.4rem 0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <span style={{ fontWeight: 500, fontSize: '0.9rem', flex: 'none' }}>📅 Fecha de Instalación:</span>
-                    <input type="date" value={proyecto.fecha_instalacion || ''} onChange={async (e) => {
-                      const val = e.target.value;
-                      await handleChange('fecha_instalacion', val);
-                    }} style={{ padding: '0.25rem 0.5rem', borderRadius: '4px', border: '1px solid #cbd5e1', maxWidth: '100%', boxSizing: 'border-box' }} />
-                    {proyecto.fecha_instalacion && (
-                      <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 500, flex: 'none' }}>
-                        ({formatDateVE(proyecto.fecha_instalacion)})
-                      </span>
-                    )}
+                    <div className={styles.dateRow}>
+                      <span>Fecha de instalación</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input
+                          type="date"
+                          value={proyecto.fecha_instalacion || ''}
+                          onChange={async (e) => handleChange('fecha_instalacion', e.target.value)}
+                        />
+                        {proyecto.fecha_instalacion && (
+                          <span style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)', fontWeight: 500 }}>
+                            {formatDateVE(proyecto.fecha_instalacion)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <label className={styles.checkItem}>
+                      <input
+                        type="checkbox"
+                        checked={!!proyecto.pagado_completo}
+                        onChange={async (e) => {
+                          await handleChange('pagado_completo', e.target.checked);
+                        }}
+                      />
+                      <span>Pago cancelado por completo</span>
+                    </label>
                   </div>
-
-                  <label className={styles.checkItem}>
-                    <input type="checkbox" checked={!!proyecto.instalado} onChange={async (e) => {
-                      const checked = e.target.checked;
-                      await handleChange('instalado', checked);
-                      const current = proyectoRef.current || proyecto;
-                      if (checked && current?.estado?.toLowerCase().includes('instalación')) {
-                        promptAutoAdvance('Entregado y Cerrado', 'Instalación completada', { instalado: true });
-                      }
-                    }}/> <span>Instalado correctamente</span>
-                  </label>
-
-                  <label className={styles.checkItem}>
-                    <input type="checkbox" checked={!!proyecto.pagado_completo} onChange={async (e) => {
-                      const checked = e.target.checked;
-                      await handleChange('pagado_completo', checked);
-                      const current = proyectoRef.current || proyecto;
-                      const est = current?.estado || '';
-                      if (checked && !est.toLowerCase().includes('cerrado')) {
-                        promptAutoAdvance('Entregado y Cerrado', 'Pago cancelado por completo', { pagado_completo: true });
-                      }
-                    }}/> <span>Pago cancelado por completo</span>
-                  </label>
-                  
-                </div>
-              </div>
-            </div>            
-
-            {proyecto.estado !== 'Cancelado' && (
-              <div className={styles.section}>
-                <div className={styles.sectionContent}>
-                <h3><FileText className={styles.icon} size={20} /> Hoja de Levantamiento de Trabajo</h3>
-                  <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '0.75rem' }}>
-                    Accede al formato oficial de levantamiento del proyecto.
-                  </p>
-                  <button 
-                    className={styles.actionButton} 
-                    onClick={() => setShowLevantamiento(true)}
-                  >
-                    <FileText size={16} /> Ver/Editar Hoja de Levantamiento
-                  </button>
-                </div>
-              </div>
+                </section>
+              </>
             )}
 
-            {/* ARCHIVOS ADJUNTOS */}
-            <div className={styles.section}>
-              <div className={styles.sectionContent}>
-                <h3><Paperclip className={styles.icon} size={20} /> Archivos y Bocetos</h3>
-                
-                <div className={styles.filesList}>
-                  {(proyecto.archivos || []).map((file, idx) => (
-                    <div key={idx} className={styles.fileCard}>
-                      {file.type && file.type.startsWith('image/') ? (
-                        <div className={styles.filePreview} style={{ backgroundImage: `url(${file.url})` }} />
-                      ) : (
-                        <div className={styles.filePreviewIcon}><FileText size={24}/></div>
-                      )}
-                      <div className={styles.fileInfo}>
-                        <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.fileName}>{file.name}</a>
-                        <span className={styles.fileSize}>{(file.size / 1024).toFixed(1)} KB</span>
-                      </div>
-                      <div className={styles.fileActions}>
-                        <a href={file.url} target="_blank" rel="noopener noreferrer"><DownloadCloud size={16}/></a>
-                        <button onClick={() => handleFileDelete(file)}><Trash2 size={16}/></button>
-                      </div>
-                    </div>
-                  ))}
-                  {(proyecto.archivos || []).length === 0 && (
-                    <p className={styles.noFiles}>No hay archivos adjuntos.</p>
-                  )}
+            {activeTab === 'archivos' && (
+              <section className={styles.block}>
+                <div className={styles.blockHeader}>
+                  <h3>Archivos y bocetos ({totalArchivos})</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={styles.uploadBtn}
+                      style={{ background: 'var(--brand-green)' }}
+                      onClick={() => setShowFileCamera(true)}
+                      disabled={uploadingFile}
+                    >
+                      <Camera size={16} /> Tomar foto
+                    </button>
+                    <input
+                      type="file"
+                      id="fileUpload"
+                      onChange={handleFileUpload}
+                      style={{ display: 'none' }}
+                      disabled={uploadingFile}
+                    />
+                    <label htmlFor="fileUpload" className={styles.uploadBtn}>
+                      {uploadingFile ? <span className={styles.spinner} /> : <><Upload size={16} /> Subir archivo</>}
+                    </label>
+                  </div>
                 </div>
 
-                <div className={styles.uploadBox}>
-                  <input 
-                    type="file" 
-                    id="fileUpload" 
-                    onChange={handleFileUpload} 
-                    style={{display: 'none'}}
-                    disabled={uploadingFile}
-                  />
-                  <label htmlFor="fileUpload" className={styles.uploadBtn}>
-                    {uploadingFile ? <span className={styles.spinner}></span> : <><Upload size={16}/> Subir Archivo</>}
-                  </label>
-                </div>
-              </div>
-            </div>
+                {totalArchivos === 0 ? (
+                  <div className={styles.emptyBlock}>No hay archivos adjuntos todavía.</div>
+                ) : (
+                  <div className={styles.filesGrid}>
+                    {(proyecto.archivos || []).map((file, idx) => (
+                      <div key={idx} className={styles.fileCard}>
+                        {file.type && file.type.startsWith('image/') ? (
+                          <div
+                            className={styles.filePreview}
+                            style={{ backgroundImage: `url(${file.url})`, cursor: 'zoom-in' }}
+                            onClick={() => setPreviewImage({ url: file.url, name: file.name })}
+                            title="Ver imagen con zoom"
+                          />
+                        ) : (
+                          <div className={styles.filePreviewIcon}><FileText size={26} /></div>
+                        )}
+                        <div className={styles.fileInfo}>
+                          {file.type && file.type.startsWith('image/') ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewImage({ url: file.url, name: file.name })}
+                              className={styles.fileName}
+                              style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer' }}
+                            >
+                              {file.name}
+                            </button>
+                          ) : (
+                            <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.fileName}>
+                              {file.name}
+                            </a>
+                          )}
+                          <span className={styles.fileSize}>{(file.size / 1024).toFixed(1)} KB</span>
+                        </div>
+                        <div className={styles.fileActions}>
+                          <a href={file.url} target="_blank" rel="noopener noreferrer" title="Descargar">
+                            <DownloadCloud size={16} />
+                          </a>
+                          <button type="button" onClick={() => handleFileDelete(file)} title="Eliminar">
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
-            {/* COMENTARIOS */}
-            <div className={styles.section}>
-              <div className={styles.sectionContent}>
-                <h3><MessageSquare className={styles.icon} size={20} /> Comentarios y Actividad</h3>
-                
+            {activeTab === 'comentarios' && (
+              <section className={styles.block}>
                 <form onSubmit={handleAddComentario} className={styles.commentForm}>
                   {replyingTo && (
-                    <div style={{ background: '#1e293b', padding: '0.5rem 1rem', borderRadius: '8px 8px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #334155', fontSize: '0.85rem', color: '#94a3b8' }}>
+                    <div className={styles.replyBanner}>
                       <span>Respondiendo a <strong>{replyingTo.email}</strong></span>
-                      <button type="button" onClick={() => setReplyingTo(null)} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '0.85rem' }}>✕ Cancelar</button>
+                      <button type="button" onClick={() => setReplyingTo(null)}>Cancelar</button>
                     </div>
                   )}
-                  <div className={styles.commentBox} style={replyingTo ? { borderRadius: '0 0 8px 8px', borderTop: 'none' } : {}}>
-                    <textarea 
+                  <div className={styles.commentBox}>
+                    <textarea
                       ref={textareaRef}
-                      placeholder={replyingTo ? "Escribe tu respuesta..." : "Escribe un comentario..."}
+                      placeholder={replyingTo ? 'Escribe tu respuesta...' : 'Escribe un comentario o actualización...'}
                       rows="2"
                       value={nuevoComentario}
                       onChange={(e) => setNuevoComentario(e.target.value)}
@@ -1545,21 +1629,21 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
                       }}
                     />
                   </div>
-                  <button type="submit" className={styles.btnSubmitComment} disabled={!nuevoComentario.trim()}>
-                    {replyingTo ? 'Enviar Respuesta' : 'Guardar'}
-                  </button>
+                  <div className={styles.commentFormFoot}>
+                    <button type="submit" className={styles.btnSubmitComment} disabled={!nuevoComentario.trim()}>
+                      {replyingTo ? 'Enviar respuesta' : 'Publicar'}
+                    </button>
+                  </div>
                 </form>
 
                 <div className={styles.commentsList}>
                   {(() => {
                     const parsedMap = new Map();
-                    comentarios.forEach(c => parsedMap.set(c.id, { ...c, parsed: parseComment(c.texto) }));
-                    
+                    comentarios.forEach((c) => parsedMap.set(c.id, { ...c, parsed: parseComment(c.texto) }));
+
                     const roots = [];
                     const childrenMap = new Map();
-                    
-                    // Organize tree
-                    comentarios.forEach(c => {
+                    comentarios.forEach((c) => {
                       const parsed = parsedMap.get(c.id).parsed;
                       if (parsed.replyToId && parsedMap.has(parsed.replyToId)) {
                         if (!childrenMap.has(parsed.replyToId)) childrenMap.set(parsed.replyToId, []);
@@ -1568,353 +1652,375 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
                         roots.push(c);
                       }
                     });
-
-                    // Sort roots descending (newest first), but children ascending (oldest first under parent)
                     roots.sort((a, b) => new Date(b.fecha_creacion) - new Date(a.fecha_creacion));
-                    
+
                     const isSuperUser = isLiderTriada;
 
                     const renderNode = (c, depth = 0) => {
-                      const pData = parsedMap.get(c.id);
-                      const parsed = pData.parsed;
+                      const parsed = parsedMap.get(c.id).parsed;
                       const canEdit = c.autor_email === autorEmail;
                       const canDelete = isSuperUser || c.autor_email === autorEmail;
-                      
-                      const marginLeft = depth > 0 ? `${Math.min(depth * 14, 28)}px` : '0';
-                      const borderLeft = depth > 0 ? '2px solid #334155' : (parsed.isDeleted ? '3px solid #ef4444' : 'none');
+                      const marginLeft = depth > 0 ? `${Math.min(depth * 18, 36)}px` : '0';
 
-                      const replies = childrenMap.get(c.id) || [];
-                      replies.sort((a, b) => new Date(a.fecha_creacion) - new Date(b.fecha_creacion));
+                      const replies = (childrenMap.get(c.id) || []).sort(
+                        (a, b) => new Date(a.fecha_creacion) - new Date(b.fecha_creacion)
+                      );
 
-                      const enc = (proyecto.encargados || []).find(e => (e.email && e.email === c.autor_email) || (e.nombre && e.nombre === c.autor_nombre));
-                      const authorName = c.autor_nombre || enc?.nombre || (c.autor_email?.includes('@') ? c.autor_email.split('@')[0] : c.autor_email) || 'Usuario';
-                      const authorRole = c.autor_rol || enc?.rol || (c.autor_email === session?.user?.email ? session?.user?.user_metadata?.rol : '') || (c.autor_email === 'Dinamo AI ✨' ? 'Asistente IA' : '');
+                      const enc = (proyecto.encargados || []).find(
+                        (e) => (e.email && e.email === c.autor_email) || (e.nombre && e.nombre === c.autor_nombre)
+                      );
+                      const authorName =
+                        c.autor_nombre ||
+                        enc?.nombre ||
+                        (c.autor_email?.includes('@') ? c.autor_email.split('@')[0] : c.autor_email) ||
+                        'Usuario';
+                      const authorRole =
+                        c.autor_rol ||
+                        enc?.rol ||
+                        (c.autor_email === session?.user?.email ? session?.user?.user_metadata?.rol : '') ||
+                        (c.autor_email === 'Dinamo AI ✨' ? 'Asistente IA' : '');
 
                       if (parsed.isDeleted && !isSuperUser) {
                         return (
                           <div key={c.id}>
-                            <div className={styles.commentItem} style={{ opacity: 0.6, marginLeft, borderLeft }}>
+                            <div className={styles.commentItem} style={{ opacity: 0.6, marginLeft }}>
                               <div className={styles.commentHeader}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <div className={styles.commentAuthorWrap}>
                                   <strong>{authorName}</strong>
-                                  {authorRole && (
-                                    <span style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px', background: '#e2e8f0', color: '#475569', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.02em', lineHeight: 1.2 }}>
-                                      {authorRole}
-                                    </span>
-                                  )}
+                                  {authorRole && <span className={styles.commentRoleTag}>{authorRole}</span>}
                                 </div>
-                                <span>{formatDateTimeVE(c.fecha_creacion)}</span>
+                                <span className={styles.commentMetaRight}>{formatDateTimeVE(c.fecha_creacion)}</span>
                               </div>
-                              <p className={styles.commentText} style={{ fontStyle: 'italic', color: '#94a3b8' }}>
+                              <p className={styles.commentText} style={{ color: 'var(--ink-muted)' }}>
                                 (Mensaje eliminado)
                               </p>
                             </div>
-                            {replies.map(r => renderNode(r, depth + 1))}
+                            {replies.map((r) => renderNode(r, depth + 1))}
                           </div>
                         );
                       }
 
                       return (
                         <div key={c.id}>
-                          <div className={styles.commentItem} style={{ marginLeft, borderLeft, opacity: parsed.isDeleted ? 0.6 : 1, ...(parsed.isDeleted && depth === 0 ? { borderLeft: '3px solid #ef4444' } : {}) }}>
+                          <div className={styles.commentItem} style={{ marginLeft, opacity: parsed.isDeleted ? 0.65 : 1 }}>
                             <div className={styles.commentHeader}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <div className={styles.commentAuthorWrap}>
                                 <strong>{authorName}</strong>
-                                {authorRole && (
-                                  <span style={{ fontSize: '0.65rem', padding: '1px 5px', borderRadius: '4px', background: '#e2e8f0', color: '#475569', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.02em', lineHeight: 1.2 }}>
-                                    {authorRole}
+                                {authorRole && <span className={styles.commentRoleTag}>{authorRole}</span>}
+                              </div>
+                              <div className={styles.commentMetaRight}>
+                                <span>{formatDateTimeVE(c.fecha_creacion)}</span>
+                                {!parsed.isDeleted && (
+                                  <span className={styles.commentInlineActions}>
+                                    <button
+                                      type="button"
+                                      style={{ color: 'var(--brand-green)' }}
+                                      onClick={() => {
+                                        setReplyingTo({ id: c.id, email: authorName });
+                                        setTimeout(() => textareaRef.current?.focus(), 100);
+                                      }}
+                                    >
+                                      Responder
+                                    </button>
+                                    {canEdit && (
+                                      <button
+                                        type="button"
+                                        style={{ color: 'var(--gold-luxury)' }}
+                                        onClick={() => {
+                                          setEditingCommentId(c.id);
+                                          setEditingCommentText(parsed.currentText);
+                                        }}
+                                      >
+                                        Editar
+                                      </button>
+                                    )}
+                                    {canDelete && (
+                                      <button
+                                        type="button"
+                                        style={{ color: 'var(--danger)' }}
+                                        onClick={() => handleDeleteComment(c.id, c.texto)}
+                                      >
+                                        Eliminar
+                                      </button>
+                                    )}
                                   </span>
                                 )}
                               </div>
-                              <span>
-                                {formatDateTimeVE(c.fecha_creacion)}
-                                {!parsed.isDeleted && (
-                                  <span style={{ marginLeft: '10px' }}>
-                                    <button onClick={() => { setReplyingTo({ id: c.id, email: authorName }); setTimeout(() => textareaRef.current?.focus(), 100); }} style={{ background:'transparent', border:'none', color:'#10b981', cursor:'pointer', fontSize:'0.8rem' }}>Responder</button>
-                                    {canEdit && <button onClick={() => { setEditingCommentId(c.id); setEditingCommentText(parsed.currentText); }} style={{ background:'transparent', border:'none', color:'#3b82f6', cursor:'pointer', fontSize:'0.8rem', marginLeft: '5px' }}>Editar</button>}
-                                    {canDelete && <button onClick={() => handleDeleteComment(c.id, c.texto)} style={{ background:'transparent', border:'none', color:'#ef4444', cursor:'pointer', fontSize:'0.8rem', marginLeft: '5px' }}>Eliminar</button>}
-                                  </span>
-                                )}
-                              </span>
                             </div>
+
                             {editingCommentId === c.id ? (
-                              <div style={{ marginTop: '10px' }}>
-                                <textarea 
+                              <div className={styles.commentEditBox}>
+                                <textarea
                                   value={editingCommentText}
-                                  onChange={e => setEditingCommentText(e.target.value)}
-                                  style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155' }}
+                                  onChange={(e) => setEditingCommentText(e.target.value)}
                                 />
-                                <div style={{ marginTop: '5px' }}>
-                                  <button onClick={() => handleEditCommentSubmit(c.id, c.texto)} style={{ background: '#3b82f6', color: '#fff', border: 'none', padding: '0.3rem 0.6rem', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Guardar</button>
-                                  <button onClick={() => setEditingCommentId(null)} style={{ background: 'transparent', color: '#94a3b8', border: 'none', padding: '0.3rem 0.6rem', cursor: 'pointer', fontSize: '0.8rem' }}>Cancelar</button>
+                                <div className={styles.commentEditActions}>
+                                  <button
+                                    type="button"
+                                    style={{ background: 'var(--gold-luxury)', color: '#FFFFFF', border: 'none' }}
+                                    onClick={() => handleEditCommentSubmit(c.id, c.texto)}
+                                  >
+                                    Guardar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    style={{ background: 'transparent', color: 'var(--ink-secondary)', border: '1px solid var(--border-subtle)' }}
+                                    onClick={() => setEditingCommentId(null)}
+                                  >
+                                    Cancelar
+                                  </button>
                                 </div>
                               </div>
                             ) : (
                               <>
                                 <p className={styles.commentText}>
-                                  {parsed.isDeleted ? <span style={{color: '#ef4444', fontWeight: 'bold'}}>(ELIMINADO) </span> : null}
+                                  {parsed.isDeleted ? <strong style={{ color: 'var(--danger)' }}>(ELIMINADO) </strong> : null}
                                   {parsed.currentText}
-                                  {parsed.isEdited && !parsed.isDeleted && <span style={{ fontStyle: 'italic', fontSize: '0.8rem', color: '#94a3b8', marginLeft: '8px' }}>(Mensaje editado)</span>}
+                                  {parsed.isEdited && !parsed.isDeleted && (
+                                    <span style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', marginLeft: '6px' }}>
+                                      (editado)
+                                    </span>
+                                  )}
                                 </p>
                                 {isSuperUser && (parsed.isEdited || parsed.isDeleted) && parsed.originalText && (
-                                  <div style={{ marginTop: '8px', padding: '8px', background: 'rgba(0,0,0,0.2)', borderRadius: '4px', fontSize: '0.85rem', color: '#64748b' }}>
-                                    <strong>Texto original antes de su modificación/eliminación:</strong><br/>
-                                    {parsed.originalText}
+                                  <div className={styles.originalBox}>
+                                    <strong>Texto original:</strong> {parsed.originalText}
                                   </div>
                                 )}
                               </>
                             )}
                           </div>
-                          {replies.map(r => renderNode(r, depth + 1))}
+                          {replies.map((r) => renderNode(r, depth + 1))}
                         </div>
                       );
                     };
 
-                    return roots.map(r => renderNode(r, 0));
+                    return roots.map((r) => renderNode(r, 0));
                   })()}
+
                   {comentarios.length === 0 && (
-                    <p className={styles.noComments}>No hay actividad reciente en este proyecto.</p>
+                    <div className={styles.emptyBlock}>No hay comentarios todavía.</div>
                   )}
                 </div>
-              </div>
-            </div>
+              </section>
+            )}
           </div>
 
-          {/* SIDEBAR (Acciones) */}
-          <div className={styles.sidebar}>
-            {msg.text && (
-              <div className={`${styles.msgBanner} ${styles[msg.type]}`}>
-                {msg.text}
+          <aside className={styles.desktopRail}>
+            {proyecto.estado !== 'Cancelado' && (
+              <div className={styles.railGroup}>
+                <h4>Documento técnico</h4>
+                <button
+                  type="button"
+                  className={`${styles.actionButton} ${styles.navyAction}`}
+                  onClick={() => setShowLevantamiento(true)}
+                >
+                  <FileText size={16} />
+                  <span>Hoja de Levantamiento</span>
+                </button>
               </div>
             )}
 
-            <h4>Encargados</h4>
-            <div className={styles.encargadosList}>
-              {(proyecto.encargados || []).map((enc, idx) => (
-                <div key={idx} className={styles.encargadoTag}>
-                  <span className={styles.encName}>{enc.nombre}</span>
-                  <span className={styles.encRole}>{formatRole(enc.rol)}</span>
-                  {isLiderTriada && (
-                    <button onClick={async () => {
-                      const encs = (proyecto.encargados || []).filter((_, i) => i !== idx);
-                      setProyecto(prev => ({ ...prev, encargados: encs }));
-                      await handleChange('encargados', encs);
-                    }}><X size={12}/></button>
-                  )}
-                </div>
-              ))}
-              {(proyecto.encargados || []).length === 0 && <p className={styles.noEncargados}>Nadie asignado aún.</p>}
+            <div className={styles.railGroup}>
+              <h4>Equipo encargado</h4>
+              {renderEncargadosBlock()}
             </div>
 
-            {(isLiderTriada || (proyecto.encargados || []).some(e => e.id === session?.user?.id)) && (
-              <AssignEmployeeSelect 
-                onSelect={async (newEnc) => {
-                  const encs = [...(proyecto.encargados || []), newEnc];
-                  setProyecto(prev => ({ ...prev, encargados: encs }));
-                  await handleChange('encargados', encs);
-                }}
-              />
-            )}
-
-            <h4 style={{marginTop: '2rem'}}>Contacto y Avisos</h4>
-            <button className={styles.actionButton} onClick={handleWhatsAppCliente}>
-              <MessageCircle size={16} color="#25D366" /> Mensaje al Cliente
-            </button>
-            <button className={styles.actionButton} onClick={handleWhatsAppEquipo}>
-              <Users size={16} /> Avisar al Equipo
-            </button>
-
-            <h4 style={{ marginTop: '1rem' }}>Acciones</h4>
-            {proyecto.estado !== 'Archivado' && isLiderTriada && (
-              <button 
-                className={`${styles.actionButton} ${styles.warning}`} 
-                onClick={() => setConfirmArchive(true)}
-                style={{ background: '#fef3c7', color: '#d97706', borderColor: '#fde68a', marginBottom: '0' }}
-              >
-                <Archive size={16} /> Archivar Proyecto
+            <div className={styles.railGroup}>
+              <h4>Contacto y avisos</h4>
+              <button type="button" className={`${styles.actionButton} ${styles.greenTint}`} onClick={handleWhatsAppCliente}>
+                <MessageCircle size={16} />
+                <span>Mensaje al cliente</span>
               </button>
-            )}
+            </div>
 
             {isLiderTriada && (
-              <button className={`${styles.actionButton} ${styles.danger}`} onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} /> Cancelar Proyecto
-              </button>
-            )}
-          </div>
-        </div>
-
-      </div>
-
-
-
-      
-      {diasEstimadosPrompt && (
-        <div onClick={(e) => { e.stopPropagation(); diasEstimadosPrompt.onCancel(); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '420px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <h3 style={{ marginTop: 0, color: '#f8fafc', fontSize: '1.2rem', marginBottom: '0.75rem' }}>
-              {diasEstimadosPrompt.isInstalacion ? 'Duración de la Instalación' : 'Días Estimados en Fase Actual'}
-            </h3>
-            
-            <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginBottom: '1rem', lineHeight: '1.4' }}>
-              {diasEstimadosPrompt.isInstalacion 
-                ? '¿Cuántos días aproximados durará la instalación?'
-                : `Para avanzar a "${diasEstimadosPrompt.columna}", ¿cuántos días estimados aproximados estará en esta fase?`}
-            </p>
-
-            {diasEstimadosPrompt.isInstalacion && (
-              <div style={{ background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '8px', padding: '0.75rem', marginBottom: '1rem', fontSize: '0.85rem', color: '#93c5fd', lineHeight: '1.4' }}>
-                📅 <strong>Fecha de instalación:</strong> {formatDateVE(diasEstimadosPrompt.fechaInstalacion) || 'Hoy'} ({diasEstimadosPrompt.diasEspera} días de espera hasta la fecha).
-                <br />
-                ⏱️ El tiempo total en esta columna será la suma de los <strong>{diasEstimadosPrompt.diasEspera} días de espera</strong> más los días que durará la instalación.
+              <div className={styles.railGroup}>
+                <h4>Gestión</h4>
+                {proyecto.estado !== 'Archivado' && (
+                  <button
+                    type="button"
+                    className={`${styles.actionButton} ${styles.warning}`}
+                    onClick={() => setConfirmArchive(true)}
+                  >
+                    <Archive size={16} />
+                    <span>Archivar proyecto</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`${styles.actionButton} ${styles.danger}`}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={16} />
+                  <span>Cancelar proyecto</span>
+                </button>
               </div>
             )}
+          </aside>
+        </div>
+      </div>
 
-            {diasEstimadosPrompt.error && <p style={{ color: '#f87171', fontSize: '0.85rem', marginBottom: '1rem', padding: '0.5rem', background: 'rgba(248,113,113,0.1)', borderRadius: '4px' }}>{diasEstimadosPrompt.error}</p>}
-            <input 
-              type="number"
-              id="dropdownDiasInput"
-              autoFocus
-              min="1"
-              defaultValue="1"
-              placeholder="Ej. 2"
-              style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #334155', marginBottom: '1.5rem', background: '#0f172a', color: 'white', fontFamily: 'inherit' }}
-            />
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-              <button onClick={diasEstimadosPrompt.onCancel} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#94a3b8', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Cancelar</button>
-              <button 
+      {diasEstimadosPrompt && (
+        <div className={styles.subOverlay} onClick={(e) => { e.stopPropagation(); diasEstimadosPrompt.onCancel(); }}>
+          <div className={styles.subModal} onClick={(e) => e.stopPropagation()}>
+            <h3>{diasEstimadosPrompt.isInstalacion ? 'Duración de la instalación' : 'Días estimados en fase'}</h3>
+            <p>
+              {diasEstimadosPrompt.isInstalacion
+                ? '¿Cuántos días aproximados durará la instalación?'
+                : `Para avanzar a "${diasEstimadosPrompt.columna}", indica los días estimados en esta fase.`}
+            </p>
+            {diasEstimadosPrompt.isInstalacion && (
+              <div className={`${styles.alertStrip} ${styles.info}`}>
+                <span>
+                  Fecha: <strong>{formatDateVE(diasEstimadosPrompt.fechaInstalacion) || 'Hoy'}</strong> ({diasEstimadosPrompt.diasEspera}d de espera + duración).
+                </span>
+              </div>
+            )}
+            {diasEstimadosPrompt.error && (
+              <div className={`${styles.alertStrip} ${styles.error}`}>{diasEstimadosPrompt.error}</div>
+            )}
+            <input type="number" id="dropdownDiasInput" autoFocus min="1" defaultValue="1" placeholder="Ej. 2" />
+            <div className={styles.subActions}>
+              <button type="button" className={styles.subBtnCancel} onClick={diasEstimadosPrompt.onCancel}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className={styles.subBtnConfirm}
                 onClick={() => {
                   const val = document.getElementById('dropdownDiasInput').value;
                   if (!val || Number(val) < 1) {
-                    setDiasEstimadosPrompt(prev => ({ ...prev, error: 'Por favor ingresa un número válido mayor a 0' }));
+                    setDiasEstimadosPrompt((prev) => ({ ...prev, error: 'Ingresa un número válido mayor a 0' }));
                     return;
                   }
                   diasEstimadosPrompt.onConfirm(Number(val));
                 }}
-                style={{ padding: '0.5rem 1rem', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}
-              >Confirmar</button>
+              >
+                Confirmar
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {motivePrompt && (
-        <div onClick={(e) => { e.stopPropagation(); setMotivePrompt(null); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '400px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <h3 style={{ marginTop: 0, color: '#f8fafc', fontSize: '1.2rem', marginBottom: '1rem' }}>{motivePrompt.title}</h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginBottom: '1rem', lineHeight: '1.4' }}>Por favor, indica el motivo detallado de esta acción.</p>
-            <textarea 
-              id="dropdownMotiveInput"
-              autoFocus
-              placeholder="Ej. Falta de material..."
-              style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #334155', marginBottom: '1.5rem', background: '#0f172a', color: 'white', resize: 'vertical', minHeight: '80px', fontFamily: 'inherit' }}
-            />
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-              <button onClick={motivePrompt.onCancel} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#94a3b8', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Cancelar</button>
-              <button 
+        <div className={styles.subOverlay} onClick={(e) => { e.stopPropagation(); setMotivePrompt(null); }}>
+          <div className={styles.subModal} onClick={(e) => e.stopPropagation()}>
+            <h3>{motivePrompt.title}</h3>
+            <p>Indica el motivo de esta acción.</p>
+            <textarea id="dropdownMotiveInput" autoFocus placeholder="Ej. Falta de material..." />
+            <div className={styles.subActions}>
+              <button type="button" className={styles.subBtnCancel} onClick={motivePrompt.onCancel}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className={styles.subBtnConfirm}
                 onClick={() => {
                   const val = document.getElementById('dropdownMotiveInput').value;
                   if (!val.trim()) return;
                   motivePrompt.onConfirm(val);
-                }} 
-                style={{ padding: '0.5rem 1rem', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}
-              >Confirmar</button>
+                }}
+              >
+                Confirmar
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {confirmArchive && (
-        <div onClick={(e) => { e.stopPropagation(); setConfirmArchive(false); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '400px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <h3 style={{ marginTop: 0, color: '#f8fafc', fontSize: '1.2rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Archive size={20} color="#d97706" /> Motivo de Archivo
-            </h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginBottom: '1rem', lineHeight: '1.4' }}>
-              Por favor, indica el motivo por el cual se archiva este proyecto.
-            </p>
-            <textarea 
+        <div className={styles.subOverlay} onClick={(e) => { e.stopPropagation(); setConfirmArchive(false); }}>
+          <div className={styles.subModal} onClick={(e) => e.stopPropagation()}>
+            <h3><Archive size={18} color="var(--warn)" /> Archivar proyecto</h3>
+            <p>Indica el motivo de archivo:</p>
+            <textarea
               autoFocus
               value={archiveMotive}
               onChange={(e) => setArchiveMotive(e.target.value)}
-              placeholder="Ej: Cliente pospuso para el próximo año..."
-              style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #334155', marginBottom: '1.5rem', background: '#0f172a', color: 'white', resize: 'vertical', minHeight: '80px', fontFamily: 'inherit' }}
+              placeholder="Ej: Cliente pospuso para el próximo mes..."
             />
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-              <button onClick={() => setConfirmArchive(false)} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#94a3b8', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Volver</button>
-              <button onClick={handleArchiveProject} disabled={!archiveMotive.trim()} style={{ padding: '0.5rem 1rem', background: archiveMotive.trim() ? '#d97706' : '#92400e', color: 'white', border: 'none', borderRadius: '6px', cursor: archiveMotive.trim() ? 'pointer' : 'not-allowed', fontWeight: 500, transition: 'background 0.2s' }}>Confirmar</button>
+            <div className={styles.subActions}>
+              <button type="button" className={styles.subBtnCancel} onClick={() => setConfirmArchive(false)}>
+                Volver
+              </button>
+              <button
+                type="button"
+                className={`${styles.subBtnConfirm} ${styles.warn}`}
+                onClick={handleArchiveProject}
+                disabled={!archiveMotive.trim()}
+              >
+                Confirmar
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {confirmDelete && (
-        <div onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '2rem', borderRadius: '12px', width: '90%', maxWidth: '400px', boxShadow: '0 10px 25px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <h3 style={{ marginTop: 0, color: '#f8fafc', fontSize: '1.2rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <XCircle size={20} color="#ef4444" /> Cancelar Proyecto
-            </h3>
-            <p style={{ color: '#94a3b8', fontSize: '0.9rem', marginBottom: '1rem' }}>Por favor, ingresa el motivo de la cancelación. Este dato será analizado por la IA para estadísticas futuras.</p>
-            <textarea 
-              value={cancelMotive} 
+        <div className={styles.subOverlay} onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); }}>
+          <div className={styles.subModal} onClick={(e) => e.stopPropagation()}>
+            <h3><XCircle size={18} color="var(--danger)" /> Cancelar proyecto</h3>
+            <p>Indica el motivo de cancelación:</p>
+            <textarea
+              value={cancelMotive}
               onChange={(e) => setCancelMotive(e.target.value)}
-              placeholder="Ej: El cliente no tiene presupuesto, el cliente desapareció..."
-              style={{ width: '100%', padding: '0.75rem', borderRadius: '6px', border: '1px solid #334155', marginBottom: '1.5rem', background: '#0f172a', color: 'white', resize: 'vertical', minHeight: '80px', fontFamily: 'inherit' }}
+              placeholder="Ej: El cliente decidió no continuar..."
             />
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
-              <button onClick={() => setConfirmDelete(false)} style={{ padding: '0.5rem 1rem', background: 'transparent', color: '#94a3b8', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Volver</button>
-              <button onClick={handleCancelProject} disabled={!cancelMotive.trim()} style={{ padding: '0.5rem 1rem', background: cancelMotive.trim() ? '#ef4444' : '#7f1d1d', color: 'white', border: 'none', borderRadius: '6px', cursor: cancelMotive.trim() ? 'pointer' : 'not-allowed', fontWeight: 500, transition: 'background 0.2s' }}>Confirmar</button>
+            <div className={styles.subActions}>
+              <button type="button" className={styles.subBtnCancel} onClick={() => setConfirmDelete(false)}>
+                Volver
+              </button>
+              <button
+                type="button"
+                className={`${styles.subBtnConfirm} ${styles.danger}`}
+                onClick={handleCancelProject}
+                disabled={!cancelMotive.trim()}
+              >
+                Confirmar
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {confirmPrompt && (
-        <div onClick={(e) => { e.stopPropagation(); if (confirmPrompt.onCancel) confirmPrompt.onCancel(); setConfirmPrompt(null); }} style={{ position: 'fixed', top: 0, left: 0, inset: 0, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99999 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#1e293b', padding: '1.75rem', borderRadius: '16px', width: '90%', maxWidth: '420px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-              <div style={{ 
-                width: '42px', 
-                height: '42px', 
-                borderRadius: '10px', 
-                background: confirmPrompt.variant === 'danger' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(59, 130, 246, 0.15)', 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center',
-                color: confirmPrompt.variant === 'danger' ? '#ef4444' : '#3b82f6',
-                flexShrink: 0
-              }}>
-                {confirmPrompt.variant === 'danger' ? <AlertTriangle size={22} /> : <CheckSquare size={22} />}
-              </div>
-              <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.15rem', fontWeight: 600 }}>{confirmPrompt.title}</h3>
-            </div>
-            <p style={{ color: '#94a3b8', fontSize: '0.95rem', marginBottom: '1.5rem', lineHeight: '1.5' }}>
-              {confirmPrompt.message}
-            </p>
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-              <button 
+        <div
+          className={styles.subOverlay}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (confirmPrompt.onCancel) confirmPrompt.onCancel();
+            setConfirmPrompt(null);
+          }}
+        >
+          <div className={styles.subModal} onClick={(e) => e.stopPropagation()}>
+            <h3>
+              {confirmPrompt.variant === 'danger' ? (
+                <AlertTriangle size={18} color="var(--danger)" />
+              ) : (
+                <CheckSquare size={18} color="var(--gold-luxury)" />
+              )}
+              <span>{confirmPrompt.title}</span>
+            </h3>
+            <p>{confirmPrompt.message}</p>
+            <div className={styles.subActions}>
+              <button
+                type="button"
+                className={styles.subBtnCancel}
                 onClick={() => {
                   if (confirmPrompt.onCancel) confirmPrompt.onCancel();
                   setConfirmPrompt(null);
-                }} 
-                style={{ padding: '0.6rem 1.1rem', background: 'transparent', color: '#94a3b8', border: '1px solid #334155', borderRadius: '8px', cursor: 'pointer', fontWeight: 500, fontSize: '0.9rem' }}
+                }}
               >
                 {confirmPrompt.cancelText || 'Cancelar'}
               </button>
-              <button 
+              <button
+                type="button"
+                className={`${styles.subBtnConfirm} ${confirmPrompt.variant === 'danger' ? styles.danger : ''}`}
                 onClick={() => {
                   confirmPrompt.onConfirm();
                   setConfirmPrompt(null);
-                }} 
-                style={{ 
-                  padding: '0.6rem 1.25rem', 
-                  background: confirmPrompt.variant === 'danger' ? '#ef4444' : '#2563eb', 
-                  color: 'white', 
-                  border: 'none', 
-                  borderRadius: '8px', 
-                  cursor: 'pointer', 
-                  fontWeight: 600, 
-                  fontSize: '0.9rem',
-                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.2)'
                 }}
               >
                 {confirmPrompt.confirmText || 'Aceptar'}
@@ -1923,7 +2029,21 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
           </div>
         </div>
       )}
+      {previewImage && (
+        <ImageLightbox
+          src={previewImage.url}
+          alt={previewImage.name}
+          downloadName={previewImage.name}
+          onClose={() => setPreviewImage(null)}
+        />
+      )}
+      {showFileCamera && (
+        <CameraCaptureModal
+          title="Tomar foto para el proyecto"
+          onCapture={(capturedFile) => handleFileUpload({ target: { files: [capturedFile] } })}
+          onClose={() => setShowFileCamera(false)}
+        />
+      )}
     </div>
   );
 }
-
