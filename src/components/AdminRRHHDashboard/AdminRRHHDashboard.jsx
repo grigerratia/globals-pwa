@@ -1,14 +1,18 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../supabase';
-import { ShoppingCart, DollarSign, Users, Bell, BellRing, Trash2, UserPlus, UserCheck } from 'lucide-react';
+import { ShoppingCart, DollarSign, Users, Bell, BellRing, Trash2, UserPlus, UserCheck, Sliders } from 'lucide-react';
 import styles from './AdminRRHHDashboard.module.scss';
 import { logAudit } from '../../utils/audit';
 import TopHeader from '../TopHeader/TopHeader';
 import { requestFirebaseToken } from '../../firebase';
 import { apiFetch } from '../../services/api';
-import { ASSIGNABLE_ROLES, ROLES, getRoleLabel } from '../../config/roles';
+import { useAuth } from '../../context/AuthContext';
+import { ASSIGNABLE_ROLES, ROLES, getRoleLabel, isMaster } from '../../config/roles';
+import MasterSystemConfig from './MasterSystemConfig';
 
 export default function AdminRRHHDashboard({ session }) {
+  const { profile } = useAuth();
+  const showMasterSystem = isMaster(profile?.rol);
   const [proyectos, setProyectos] = useState([]);
   const [empleados, setEmpleados] = useState([]);
   const [pendingRoleSelection, setPendingRoleSelection] = useState({});
@@ -246,6 +250,14 @@ export default function AdminRRHHDashboard({ session }) {
               </span>
             )}
           </button>
+          {showMasterSystem && (
+            <button
+              className={activeTab === 'sistema' ? styles.activeTab : ''}
+              onClick={() => setActiveTab('sistema')}
+            >
+              <Sliders size={18} /> Sistema (Master)
+            </button>
+          )}
         </div>
 
         <div className={styles.content}>
@@ -460,6 +472,8 @@ export default function AdminRRHHDashboard({ session }) {
               </div>
             </div>
           )}
+
+          {activeTab === 'sistema' && showMasterSystem && <MasterSystemConfig />}
         </div>
 
         {isCreateModalOpen && (
