@@ -59,11 +59,30 @@ export default function VoiceNoteRecorder({ value, onChange, disabled = false, l
     setElapsed(0);
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true
+          }
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       streamRef.current = stream;
 
       const mimeType = getBestAudioMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      let recorder;
+      try {
+        const recOptions = mimeType
+          ? { mimeType, audioBitsPerSecond: 24000 }
+          : { audioBitsPerSecond: 24000 };
+        recorder = new MediaRecorder(stream, recOptions);
+      } catch {
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      }
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {

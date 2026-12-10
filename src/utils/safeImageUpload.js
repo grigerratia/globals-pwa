@@ -2,15 +2,35 @@ import imageCompression from 'browser-image-compression';
 
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
 
+let cachedWebpSupport = null;
+
+function supportsWebpEncoding() {
+  if (cachedWebpSupport !== null) return cachedWebpSupport;
+  if (typeof document === 'undefined') {
+    cachedWebpSupport = false;
+    return false;
+  }
+  try {
+    const testCanvas = document.createElement('canvas');
+    testCanvas.width = 2;
+    testCanvas.height = 2;
+    cachedWebpSupport = testCanvas.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    cachedWebpSupport = false;
+  }
+  return cachedWebpSupport;
+}
+
 export function isImageFile(file) {
   if (!file) return false;
   if (file.type && file.type.startsWith('image/')) return true;
   return IMAGE_EXT_REGEX.test(file.name || '');
 }
 
-function toJpegFileName(name) {
+function replaceExtension(name, mimeType) {
+  const ext = mimeType === 'image/webp' ? 'webp' : 'jpg';
   const base = String(name || `foto-${Date.now()}`).replace(/\.[^.]+$/, '');
-  return `${base}.jpg`;
+  return `${base}.${ext}`;
 }
 
 function loadHtmlImage(file) {
@@ -33,7 +53,7 @@ function loadHtmlImage(file) {
   });
 }
 
-async function resizeViaCanvas(file, maxDim, quality) {
+async function resizeViaCanvas(file, maxDim, quality, preferredMime) {
   let source = null;
   let width = 0;
   let height = 0;
@@ -67,23 +87,47 @@ async function resizeViaCanvas(file, maxDim, quality) {
     canvas.width = targetW;
     canvas.height = targetH;
 
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const wantWebp = preferredMime === 'image/webp';
+    const ctx = canvas.getContext('2d', { alpha: wantWebp });
     if (!ctx) throw new Error('Sin contexto 2D');
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetW, targetH);
+    if (!wantWebp) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
     ctx.drawImage(source, 0, 0, targetW, targetH);
 
-    const blob = await new Promise((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', quality)
+    let outMime = wantWebp ? 'image/webp' : 'image/jpeg';
+    let blob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), outMime, quality)
     );
+
+    // Safari antiguos devuelven PNG silenciosamente cuando no soportan WebP; caer a JPEG
+    if (wantWebp && (!blob || blob.type !== 'image/webp')) {
+      outMime = 'image/jpeg';
+      const jpgCanvas = document.createElement('canvas');
+      jpgCanvas.width = targetW;
+      jpgCanvas.height = targetH;
+      const jpgCtx = jpgCanvas.getContext('2d', { alpha: false });
+      if (jpgCtx) {
+        jpgCtx.fillStyle = '#FFFFFF';
+        jpgCtx.fillRect(0, 0, targetW, targetH);
+        jpgCtx.drawImage(source, 0, 0, targetW, targetH);
+        blob = await new Promise((resolve) =>
+          jpgCanvas.toBlob((b) => resolve(b), 'image/jpeg', quality)
+        );
+      }
+      jpgCanvas.width = 0;
+      jpgCanvas.height = 0;
+    }
 
     canvas.width = 0;
     canvas.height = 0;
 
     if (!blob || blob.size === 0) throw new Error('Blob vacío');
-    return new File([blob], toJpegFileName(file.name), {
-      type: 'image/jpeg',
+    const finalMime = blob.type || outMime;
+    return new File([blob], replaceExtension(file.name, finalMime), {
+      type: finalMime,
       lastModified: Date.now()
     });
   } finally {
@@ -95,15 +139,31 @@ async function resizeViaCanvas(file, maxDim, quality) {
 
 export async function prepareImageFile(
   file,
-  { maxSizeMB = 0.7, maxWidthOrHeight = 1600, quality = 0.84 } = {}
+  { maxSizeMB = 0.25, maxWidthOrHeight = 1280, quality = 0.72 } = {}
 ) {
   if (!file || !isImageFile(file)) return file;
 
-  // 1. Redimensionado directo en canvas (rápido, sin WebWorker, respeta EXIF)
+  const preferredMime = supportsWebpEncoding() ? 'image/webp' : 'image/jpeg';
+  const maxBytes = maxSizeMB * 1024 * 1024;
+
+  // 1. Redimensionado directo en canvas a WebP (rápido, sin WebWorker, respeta EXIF)
   try {
-    let result = await resizeViaCanvas(file, maxWidthOrHeight, quality);
-    if (result.size > maxSizeMB * 1024 * 1024) {
-      result = await resizeViaCanvas(result, Math.min(maxWidthOrHeight, 1280), 0.74);
+    let result = await resizeViaCanvas(file, maxWidthOrHeight, quality, preferredMime);
+    if (result.size > maxBytes) {
+      result = await resizeViaCanvas(
+        result,
+        Math.min(maxWidthOrHeight, 1080),
+        Math.max(0.55, quality - 0.12),
+        result.type
+      );
+    }
+    if (result.size > maxBytes) {
+      result = await resizeViaCanvas(
+        result,
+        Math.min(maxWidthOrHeight, 900),
+        0.52,
+        result.type
+      );
     }
     if (result && result.size > 0) return result;
   } catch (err) {
@@ -116,11 +176,12 @@ export async function prepareImageFile(
       maxSizeMB,
       maxWidthOrHeight,
       useWebWorker: false,
-      fileType: 'image/jpeg'
+      fileType: preferredMime
     });
     if (compressed && compressed.size > 0) {
-      return new File([compressed], toJpegFileName(file.name), {
-        type: compressed.type || 'image/jpeg',
+      const finalMime = compressed.type || preferredMime;
+      return new File([compressed], replaceExtension(file.name, finalMime), {
+        type: finalMime,
         lastModified: Date.now()
       });
     }
@@ -130,7 +191,7 @@ export async function prepareImageFile(
 
   // 3. Garantizar MIME válido aunque el teléfono envíe tipo vacío
   if (!file.type) {
-    return new File([file], toJpegFileName(file.name), {
+    return new File([file], replaceExtension(file.name, 'image/jpeg'), {
       type: 'image/jpeg',
       lastModified: Date.now()
     });

@@ -1,6 +1,7 @@
 import { supabase } from '../supabase';
 import { isImageFile, prepareImageFile } from '../utils/safeImageUpload';
 import { PROPUESTA_BUCKET } from './propuestasService';
+import { uploadMediaFile, deleteMediaItems, isExternalUrl } from './mediaService';
 import { logAudit } from '../utils/audit';
 
 export const LEVANTAMIENTO_ESTADOS = {
@@ -22,32 +23,34 @@ export async function fetchLevantamientos() {
 
 export async function uploadLevantamientoPhoto(levId, file) {
   let fileToUpload = file;
-  if (isImageFile(file)) {
+  const isImg = isImageFile(file);
+  if (isImg) {
     fileToUpload = await prepareImageFile(file, {
-      maxSizeMB: 0.75,
-      maxWidthOrHeight: 1600
+      maxSizeMB: 0.25,
+      maxWidthOrHeight: 1280,
+      quality: 0.72
     });
   }
 
-  const ext = (fileToUpload.name?.split('.').pop() || 'jpg')
+  const ext = (fileToUpload.name?.split('.').pop() || 'webp')
     .replace(/[^a-zA-Z0-9]/g, '')
     .toLowerCase();
-  const safePath = `levantamientos/${levId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-  const { error } = await supabase.storage
-    .from(PROPUESTA_BUCKET)
-    .upload(safePath, fileToUpload, {
-      contentType: fileToUpload.type || 'image/jpeg',
-      upsert: false
-    });
-
-  if (error) throw error;
+  const uploaded = await uploadMediaFile(fileToUpload, {
+    folder: `levantamientos/${levId}`,
+    resourceType: isImg ? 'image' : 'auto',
+    fileName: fileToUpload.name || `foto-levantamiento.${ext}`
+  });
 
   return {
     nombre: file.name || `foto-levantamiento.${ext}`,
-    path: safePath,
-    mime: fileToUpload.type || 'image/jpeg',
-    size: fileToUpload.size || 0,
+    url: uploaded.url,
+    path: uploaded.url,
+    public_id: uploaded.public_id,
+    resource_type: uploaded.resource_type,
+    provider: 'cloudinary',
+    mime: fileToUpload.type || 'image/webp',
+    size: uploaded.bytes || fileToUpload.size || 0,
     uploaded_at: new Date().toISOString()
   };
 }
@@ -113,9 +116,12 @@ export async function saveLevantamiento({ session, existingId = null, payload, n
 }
 
 export async function deleteLevantamiento({ session, lev }) {
-  const paths = (Array.isArray(lev.fotos) ? lev.fotos : []).map((f) => f?.path).filter(Boolean);
-  if (paths.length > 0) {
-    await supabase.storage.from(PROPUESTA_BUCKET).remove(paths).catch(() => {});
+  // Si el levantamiento ya fue convertido a propuesta o proyecto, conservar fotos compartidas
+  if (!lev.propuesta_id && !lev.proyecto_id) {
+    const fotos = Array.isArray(lev.fotos) ? lev.fotos : [];
+    if (fotos.length > 0) {
+      await deleteMediaItems(fotos, PROPUESTA_BUCKET);
+    }
   }
   const { error } = await supabase.from('levantamientos').delete().eq('id', lev.id);
   if (error) throw error;
@@ -206,6 +212,26 @@ export async function convertLevantamientoToProject({
       comprado: false
     }));
 
+  const projectArchivos = (Array.isArray(lev.fotos) ? lev.fotos : [])
+    .filter((f) => isExternalUrl(f?.url || f?.path))
+    .map((f) => {
+      const fileUrl = f.url || f.path;
+      const fileName = f.nombre || f.name || 'foto-levantamiento.webp';
+      return {
+        name: fileName,
+        nombre: fileName,
+        url: fileUrl,
+        path: fileUrl,
+        public_id: f.public_id || null,
+        resource_type: f.resource_type || 'image',
+        provider: f.provider || 'cloudinary',
+        shared: true,
+        type: f.mime || f.type || 'image/webp',
+        size: f.size || 0,
+        uploaded_at: f.uploaded_at || nowIso
+      };
+    });
+
   const { data: created, error } = await supabase
     .from('proyectos')
     .insert([
@@ -220,6 +246,7 @@ export async function convertLevantamientoToProject({
         levantamiento_fecha: lev.created_at || nowIso,
         fecha_creacion: nowIso,
         fecha_ultimo_movimiento: nowIso,
+        archivos: projectArchivos,
         materiales: parsedMats,
         encargados: lev.responsable_id
           ? [

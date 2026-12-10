@@ -1,10 +1,10 @@
 import { isImageFile, prepareImageFile } from '../utils/safeImageUpload';
 import { supabase } from '../supabase';
 import { apiFetch } from './api';
+import { uploadMediaFile, deleteMediaItems, isExternalUrl } from './mediaService';
 import { logAudit } from '../utils/audit';
 
 export const PROPUESTA_BUCKET = 'archivos_propuestas';
-const PROYECTOS_BUCKET = 'archivos_proyectos';
 
 export const PROPUESTA_ESTADOS = {
   por_asignar: { label: 'Por asignar', color: '#64748b', bg: '#f1f5f9' },
@@ -80,31 +80,32 @@ export async function transcribeAudioBlob(audioBlob) {
 
 export async function uploadPropuestaFile(propuestaId, file, folder = 'refs') {
   let fileToUpload = file;
+  const isImg = isImageFile(file);
 
-  if (isImageFile(file)) {
+  if (isImg) {
     fileToUpload = await prepareImageFile(file, {
-      maxSizeMB: 0.85,
-      maxWidthOrHeight: 1800
+      maxSizeMB: 0.35,
+      maxWidthOrHeight: 1600,
+      quality: 0.78
     });
   }
 
   const ext = (fileToUpload.name?.split('.').pop() || 'bin').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-  const safePath = `${propuestaId}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-  const { error } = await supabase.storage
-    .from(PROPUESTA_BUCKET)
-    .upload(safePath, fileToUpload, {
-      contentType: fileToUpload.type || 'application/octet-stream',
-      upsert: false
-    });
-
-  if (error) throw error;
+  const uploaded = await uploadMediaFile(fileToUpload, {
+    folder: `propuestas/${propuestaId}/${folder}`,
+    resourceType: isImg ? 'image' : 'auto',
+    fileName: fileToUpload.name || `archivo.${ext}`
+  });
 
   return {
     nombre: file.name || `archivo.${ext}`,
-    path: safePath,
+    url: uploaded.url,
+    path: uploaded.url,
+    public_id: uploaded.public_id,
+    resource_type: uploaded.resource_type,
+    provider: 'cloudinary',
     mime: fileToUpload.type || 'application/octet-stream',
-    size: fileToUpload.size || 0,
+    size: uploaded.bytes || fileToUpload.size || 0,
     uploaded_at: new Date().toISOString()
   };
 }
@@ -112,17 +113,20 @@ export async function uploadPropuestaFile(propuestaId, file, folder = 'refs') {
 export async function uploadPropuestaAudio(propuestaId, audioBlob) {
   const mime = audioBlob.type || 'audio/webm';
   const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-  const safePath = `${propuestaId}/audio/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const uploaded = await uploadMediaFile(audioBlob, {
+    folder: `propuestas/${propuestaId}/audio`,
+    resourceType: 'video',
+    fileName: `nota-voz-${Date.now()}.${ext}`
+  });
 
-  const { error } = await supabase.storage
-    .from(PROPUESTA_BUCKET)
-    .upload(safePath, audioBlob, {
-      contentType: mime,
-      upsert: false
-    });
-
-  if (error) throw error;
-  return { path: safePath, mime };
+  return {
+    path: uploaded.url,
+    url: uploaded.url,
+    public_id: uploaded.public_id,
+    resource_type: uploaded.resource_type,
+    provider: 'cloudinary',
+    mime
+  };
 }
 
 export async function fetchPropuestasData() {
@@ -617,39 +621,64 @@ export async function convertPropuestaToProject({
     }
   }
 
-  // 2. Copiar diseños aprobados + referencias al bucket de proyectos (best effort)
-  const filesToCopy = [
+  // 2. Vincular diseños aprobados + referencias sin duplicar archivos en Storage
+  const filesToLink = [
     ...(approvedVersion?.archivos || []),
     ...(propuesta.archivos_referencia || [])
   ];
   const projectArchivos = [];
+  const seenFileKeys = new Set();
 
-  for (const f of filesToCopy) {
-    if (!f?.path) continue;
+  for (const f of filesToLink) {
+    const rawTarget = f?.url || f?.path;
+    if (!rawTarget || seenFileKeys.has(rawTarget)) continue;
+    seenFileKeys.add(rawTarget);
+
+    const displayName = f.nombre || f.name || 'archivo';
+
+    // Si ya es una URL externa (Cloudinary), reutilizarla directamente sin duplicar
+    if (isExternalUrl(rawTarget)) {
+      projectArchivos.push({
+        name: displayName,
+        nombre: displayName,
+        url: rawTarget,
+        path: rawTarget,
+        public_id: f.public_id || null,
+        resource_type: f.resource_type || null,
+        provider: f.provider || 'cloudinary',
+        shared: true,
+        size: f.size || 0,
+        type: f.mime || f.type || ''
+      });
+      continue;
+    }
+
+    // Compatibilidad retroactiva: si era un archivo antiguo privado en Supabase, migrarlo a Cloudinary
     try {
       const { data: blob, error: dlErr } = await supabase.storage
         .from(PROPUESTA_BUCKET)
-        .download(f.path);
+        .download(rawTarget);
       if (dlErr || !blob) continue;
 
-      const ext = (f.nombre?.split('.').pop() || 'bin').replace(/[^a-zA-Z0-9]/g, '');
-      const destName = `prop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-      const { error: upErr } = await supabase.storage
-        .from(PROYECTOS_BUCKET)
-        .upload(destName, blob, { contentType: f.mime || blob.type || 'application/octet-stream' });
-      if (upErr) continue;
+      const uploaded = await uploadMediaFile(blob, {
+        folder: `proyectos/propuesta-${propuesta.id}`,
+        resourceType: (f.mime || blob.type || '').startsWith('image/') ? 'image' : 'auto',
+        fileName: displayName
+      });
 
-      const { data: pub } = supabase.storage.from(PROYECTOS_BUCKET).getPublicUrl(destName);
-      if (pub?.publicUrl) {
-        projectArchivos.push({
-          nombre: f.nombre,
-          url: pub.publicUrl,
-          size: f.size || blob.size || 0,
-          type: f.mime || blob.type || ''
-        });
-      }
+      projectArchivos.push({
+        name: displayName,
+        nombre: displayName,
+        url: uploaded.url,
+        path: uploaded.url,
+        public_id: uploaded.public_id,
+        resource_type: uploaded.resource_type,
+        provider: 'cloudinary',
+        size: uploaded.bytes || f.size || blob.size || 0,
+        type: f.mime || blob.type || ''
+      });
     } catch (err) {
-      console.warn('[Convert] No se pudo copiar archivo:', f.nombre, err.message);
+      console.warn('[Convert] No se pudo migrar archivo antiguo:', displayName, err.message);
     }
   }
 
@@ -728,10 +757,15 @@ export async function convertPropuestaToProject({
 }
 
 export async function deletePropuesta({ session, propuesta }) {
-  // Recolectar rutas de Storage para limpieza (best effort)
-  const paths = [];
-  for (const f of propuesta.archivos_referencia || []) {
-    if (f?.path) paths.push(f.path);
+  // Recolectar archivos para limpieza (Cloudinary + legado Supabase)
+  // Si ya fue convertida a proyecto, no borrar referencias ni versiones compartidas
+  const isConverted = Boolean(propuesta.proyecto_convertido_id);
+  const itemsToDelete = [];
+
+  if (!isConverted) {
+    for (const f of propuesta.archivos_referencia || []) {
+      if (f?.url || f?.path) itemsToDelete.push(f);
+    }
   }
 
   const [msgsRes, versRes] = await Promise.all([
@@ -740,17 +774,19 @@ export async function deletePropuesta({ session, propuesta }) {
   ]);
 
   for (const m of msgsRes.data || []) {
-    if (m.media_path) paths.push(m.media_path);
+    if (m.media_path) itemsToDelete.push(m.media_path);
   }
   for (const v of versRes.data || []) {
-    if (v.audio_revision_path) paths.push(v.audio_revision_path);
-    for (const f of v.archivos || []) {
-      if (f?.path) paths.push(f.path);
+    if (v.audio_revision_path) itemsToDelete.push(v.audio_revision_path);
+    if (!isConverted) {
+      for (const f of v.archivos || []) {
+        if (f?.url || f?.path) itemsToDelete.push(f);
+      }
     }
   }
 
-  if (paths.length > 0) {
-    await supabase.storage.from(PROPUESTA_BUCKET).remove([...new Set(paths)]).catch(() => {});
+  if (itemsToDelete.length > 0) {
+    await deleteMediaItems(itemsToDelete, PROPUESTA_BUCKET);
   }
 
   const { error } = await supabase.from('propuestas_diseno').delete().eq('id', propuesta.id);

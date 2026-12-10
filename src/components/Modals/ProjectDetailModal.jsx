@@ -8,15 +8,11 @@ import styles from './ProjectDetailModal.module.scss';
 import AssignEmployeeSelect from './AssignEmployeeSelect';
 import CustomSelect from '../CustomSelect/CustomSelect';
 import { isImageFile, prepareImageFile } from '../../utils/safeImageUpload';
+import { uploadMediaFile, deleteMediaItems, getCloudinaryThumbUrl } from '../../services/mediaService';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import ImageLightbox from '../Common/ImageLightbox';
 import { logAudit } from '../../utils/audit';
 import LevantamientoFormModal from './LevantamientoFormModal';
-
-const generateStorageFileName = (originalName) => {
-  const fileExt = originalName.split('.').pop();
-  return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-};
 
 
 const SYSTEM_TAG_REGEX = /\[(WJID:[^\]]+|D[ÍI]AS ESTIMADOS FASE ACTUAL:\s*\d+)\]/gi;
@@ -721,37 +717,36 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
     if (!file) return;
 
     setUploadingFile(true);
-    setMsg({ text: 'Procesando archivo...', type: 'info' });
+    setMsg({ text: 'Optimizando archivo...', type: 'info' });
 
-    if (isImageFile(file)) {
+    const isImg = isImageFile(file);
+    if (isImg) {
       file = await prepareImageFile(file, {
-        maxSizeMB: 0.6,
-        maxWidthOrHeight: 1600
+        maxSizeMB: 0.25,
+        maxWidthOrHeight: 1280,
+        quality: 0.72
       });
     }
 
     setMsg({ text: 'Subiendo...', type: 'info' });
 
-    const fileName = generateStorageFileName(file.name);
-    const filePath = `${proyectoId}/${fileName}`;
-
     try {
-      const { error: uploadError } = await supabase.storage
-        .from('archivos_proyectos')
-        .upload(filePath, file);
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage
-        .from('archivos_proyectos')
-        .getPublicUrl(filePath);
+      const uploaded = await uploadMediaFile(file, {
+        folder: `proyectos/${proyectoId}`,
+        resourceType: isImg ? 'image' : 'auto',
+        fileName: file.name
+      });
 
       const nuevoArchivo = {
         name: file.name,
-        url: urlData.publicUrl,
-        path: filePath,
+        nombre: file.name,
+        url: uploaded.url,
+        path: uploaded.url,
+        public_id: uploaded.public_id,
+        resource_type: uploaded.resource_type,
+        provider: 'cloudinary',
         type: file.type,
-        size: file.size,
+        size: uploaded.bytes || file.size,
         uploaded_at: new Date().toISOString()
       };
 
@@ -763,7 +758,7 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
       setMsg({ text: 'Archivo subido con éxito', type: 'success' });
     } catch (error) {
       console.error(error);
-      setMsg({ text: 'Error al subir archivo', type: 'error' });
+      setMsg({ text: error?.message || 'Error al subir archivo', type: 'error' });
     } finally {
       setUploadingFile(false);
       setTimeout(() => setMsg({ text: '', type: '' }), 3000);
@@ -772,13 +767,14 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
 
   const handleFileDelete = async (fileObj) => {
     try {
-      const { error: deleteError } = await supabase.storage
-        .from('archivos_proyectos')
-        .remove([fileObj.path]);
+      if (!fileObj.shared) {
+        await deleteMediaItems([fileObj], 'archivos_proyectos');
+      }
 
-      if (deleteError) throw deleteError;
-
-      const archivosActualizados = (proyecto.archivos || []).filter(a => a.path !== fileObj.path);
+      const targetKey = fileObj.url || fileObj.path;
+      const archivosActualizados = (proyecto.archivos || []).filter(
+        (a) => (a.url || a.path) !== targetKey
+      );
       
       setProyecto(prev => ({ ...prev, archivos: archivosActualizados }));
       await handleChange('archivos', archivosActualizados);
@@ -1561,45 +1557,52 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
                   <div className={styles.emptyBlock}>No hay archivos adjuntos todavía.</div>
                 ) : (
                   <div className={styles.filesGrid}>
-                    {(proyecto.archivos || []).map((file, idx) => (
-                      <div key={idx} className={styles.fileCard}>
-                        {file.type && file.type.startsWith('image/') ? (
-                          <div
-                            className={styles.filePreview}
-                            style={{ backgroundImage: `url(${file.url})`, cursor: 'zoom-in' }}
-                            onClick={() => setPreviewImage({ url: file.url, name: file.name })}
-                            title="Ver imagen con zoom"
-                          />
-                        ) : (
-                          <div className={styles.filePreviewIcon}><FileText size={26} /></div>
-                        )}
-                        <div className={styles.fileInfo}>
-                          {file.type && file.type.startsWith('image/') ? (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewImage({ url: file.url, name: file.name })}
-                              className={styles.fileName}
-                              style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer' }}
-                            >
-                              {file.name}
-                            </button>
+                    {(proyecto.archivos || []).map((file, idx) => {
+                      const displayName = file.name || file.nombre || 'Archivo';
+                      const isImg =
+                        (file.type && file.type.startsWith('image/')) ||
+                        /\.(webp|jpe?g|png|gif|bmp)$/i.test(displayName || file.url || '');
+                      const thumbUrl = isImg ? getCloudinaryThumbUrl(file.url, 420) : file.url;
+                      return (
+                        <div key={file.url || file.path || idx} className={styles.fileCard}>
+                          {isImg ? (
+                            <div
+                              className={styles.filePreview}
+                              style={{ backgroundImage: `url(${thumbUrl})`, cursor: 'zoom-in' }}
+                              onClick={() => setPreviewImage({ url: file.url, name: displayName })}
+                              title="Ver imagen con zoom"
+                            />
                           ) : (
-                            <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.fileName}>
-                              {file.name}
-                            </a>
+                            <div className={styles.filePreviewIcon}><FileText size={26} /></div>
                           )}
-                          <span className={styles.fileSize}>{(file.size / 1024).toFixed(1)} KB</span>
+                          <div className={styles.fileInfo}>
+                            {isImg ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewImage({ url: file.url, name: displayName })}
+                                className={styles.fileName}
+                                style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer' }}
+                              >
+                                {displayName}
+                              </button>
+                            ) : (
+                              <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.fileName}>
+                                {displayName}
+                              </a>
+                            )}
+                            <span className={styles.fileSize}>{((file.size || 0) / 1024).toFixed(1)} KB</span>
+                          </div>
+                          <div className={styles.fileActions}>
+                            <a href={file.url} target="_blank" rel="noopener noreferrer" title="Descargar">
+                              <DownloadCloud size={16} />
+                            </a>
+                            <button type="button" onClick={() => handleFileDelete(file)} title="Eliminar">
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
-                        <div className={styles.fileActions}>
-                          <a href={file.url} target="_blank" rel="noopener noreferrer" title="Descargar">
-                            <DownloadCloud size={16} />
-                          </a>
-                          <button type="button" onClick={() => handleFileDelete(file)} title="Eliminar">
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

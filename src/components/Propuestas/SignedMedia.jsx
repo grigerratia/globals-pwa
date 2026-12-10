@@ -1,18 +1,31 @@
 import { useState, useEffect } from 'react';
 import { FileText, Download, ExternalLink } from 'lucide-react';
 import { getSignedFileUrl } from '../../services/propuestasService';
+import { getCloudinaryThumbUrl, isExternalUrl } from '../../services/mediaService';
 import ImageLightbox from '../Common/ImageLightbox';
 
-export function SignedAudio({ path, duracionSeg }) {
-  const [url, setUrl] = useState(null);
+function useResolvedMediaUrl(path, directUrl = null) {
+  const immediate =
+    (isExternalUrl(directUrl) && directUrl) ||
+    (isExternalUrl(path) && path) ||
+    null;
+
+  const [resolved, setResolved] = useState(null);
 
   useEffect(() => {
+    if (immediate || !path) return undefined;
     let active = true;
     getSignedFileUrl(path).then((u) => {
-      if (active) setUrl(u);
+      if (active) setResolved(u);
     });
     return () => { active = false; };
-  }, [path]);
+  }, [path, immediate]);
+
+  return immediate || resolved;
+}
+
+export function SignedAudio({ path, duracionSeg }) {
+  const url = useResolvedMediaUrl(path);
 
   if (!url) {
     return <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>Cargando audio...</span>;
@@ -34,28 +47,17 @@ export function SignedAudio({ path, duracionSeg }) {
 }
 
 export function SignedAttachment({ file, compact = false, large = false }) {
-  const [url, setUrl] = useState(null);
+  const url = useResolvedMediaUrl(file?.path, file?.url);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const isImage =
     file?.mime?.startsWith('image/') ||
-    /\.(png|jpe?g|webp|gif|bmp)$/i.test(file?.nombre || file?.path || '');
-
-  useEffect(() => {
-    let active = true;
-    if (file?.path) {
-      getSignedFileUrl(file.path).then((u) => {
-        if (active) setUrl(u);
-      });
-    } else if (file?.url) {
-      setUrl(file.url);
-    }
-    return () => { active = false; };
-  }, [file?.path, file?.url]);
+    /\.(png|jpe?g|webp|gif|bmp)$/i.test(file?.nombre || file?.path || file?.url || '');
 
   if (isImage) {
     const width = large ? '100%' : compact ? '94px' : '155px';
     const height = large ? '220px' : compact ? '94px' : '125px';
+    const thumbSrc = url ? getCloudinaryThumbUrl(url, large ? 960 : compact ? 240 : 420) : null;
 
     return (
       <>
@@ -77,10 +79,11 @@ export function SignedAttachment({ file, compact = false, large = false }) {
           }}
           title={file?.nombre || 'Ver imagen'}
         >
-          {url ? (
+          {thumbSrc ? (
             <img
-              src={url}
+              src={thumbSrc}
               alt={file?.nombre || 'Imagen'}
+              loading="lazy"
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />
           ) : (
