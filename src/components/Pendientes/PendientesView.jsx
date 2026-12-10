@@ -1,10 +1,26 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Check, Plus, Pencil, Trash2, Calendar, X, AlignLeft } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import {
+  Check,
+  Plus,
+  Pencil,
+  Trash2,
+  Calendar,
+  X,
+  AlignLeft,
+  ImagePlus,
+  User,
+  ClipboardList
+} from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
+import { isSuperAdmin, isBoardManager, ROLES } from '../../config/roles';
 import TopHeader from '../TopHeader/TopHeader';
+import ImageLightbox from '../Common/ImageLightbox';
+import LevantamientoEditorModal from '../Levantamientos/LevantamientoEditorModal';
+import { getCloudinaryThumbUrl } from '../../services/mediaService';
 import {
   fetchPendientes,
+  fetchPendientesContext,
   createPendiente,
   updatePendiente,
   deletePendiente,
@@ -12,64 +28,101 @@ import {
   isoToDateInput,
   getTaskVisualState,
   formatTaskDeadline,
+  formatLevantamientoLabel,
   sortPendientes
 } from '../../services/pendientesService';
 import styles from './PendientesView.module.scss';
 
 export default function PendientesView() {
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const userId = session?.user?.id;
+  const canAssignResponsable = isSuperAdmin(profile?.rol);
+  const canConvertLev = isBoardManager(profile?.rol);
 
   const [tasks, setTasks] = useState([]);
+  const [profiles, setProfiles] = useState([]);
+  const [levantamientos, setLevantamientos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('pendientes');
 
+  // Composer state (progressive disclosure: clean single bar by default)
   const [newTitle, setNewTitle] = useState('');
   const [newDate, setNewDate] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newResponsableId, setNewResponsableId] = useState('');
+  const [newLevId, setNewLevId] = useState('');
+  const [newImages, setNewImages] = useState([]); // [{ file, previewUrl }]
   const [showDescInput, setShowDescInput] = useState(false);
+  const [showAssignRow, setShowAssignRow] = useState(false);
+  const [showLevRow, setShowLevRow] = useState(false);
   const [creating, setCreating] = useState(false);
+  const newFileInputRef = useRef(null);
 
+  // Inline edit state
   const [editingId, setEditingId] = useState(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editResponsableId, setEditResponsableId] = useState('');
+  const [editLevId, setEditLevId] = useState('');
+  const [editImages, setEditImages] = useState([]);
+  const [editNewImages, setEditNewImages] = useState([]); // [{ file, previewUrl }]
+  const [editRemovedImages, setEditRemovedImages] = useState([]);
   const [savingEdit, setSavingEdit] = useState(false);
+  const editFileInputRef = useRef(null);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [lightboxImage, setLightboxImage] = useState(null);
+  const [activeLevModal, setActiveLevModal] = useState(null);
 
   const loadTasks = useCallback(async () => {
     if (!userId) return;
     try {
-      const data = await fetchPendientes(userId);
+      const data = await fetchPendientes(userId, canAssignResponsable);
       setTasks(data);
       setError('');
     } catch (err) {
       if (err?.message?.includes('pendientes')) {
-        setError('Falta crear la tabla "pendientes" en Supabase para activar este módulo.');
+        setError('Falta ejecutar supabase_pendientes.sql en Supabase para activar este módulo.');
       } else {
         setError(err.message || 'No se pudieron cargar los pendientes.');
       }
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, canAssignResponsable]);
+
+  const loadContext = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const ctx = await fetchPendientesContext({ includeProfiles: canAssignResponsable });
+      setLevantamientos(ctx.levantamientos);
+      if (canAssignResponsable) setProfiles(ctx.profiles);
+    } catch {
+      // Contexto opcional; no bloquea los pendientes
+    }
+  }, [userId, canAssignResponsable]);
 
   useEffect(() => {
     if (!userId) return;
     let mounted = true;
 
-    fetchPendientes(userId)
-      .then((data) => {
+    Promise.all([
+      fetchPendientes(userId, canAssignResponsable),
+      fetchPendientesContext({ includeProfiles: canAssignResponsable })
+    ])
+      .then(([data, ctx]) => {
         if (!mounted) return;
         setTasks(data);
+        setLevantamientos(ctx.levantamientos);
+        if (canAssignResponsable) setProfiles(ctx.profiles);
         setError('');
       })
       .catch((err) => {
         if (!mounted) return;
         if (err?.message?.includes('pendientes')) {
-          setError('Falta crear la tabla "pendientes" en Supabase para activar este módulo.');
+          setError('Falta ejecutar supabase_pendientes.sql en Supabase para activar este módulo.');
         } else {
           setError(err.message || 'No se pudieron cargar los pendientes.');
         }
@@ -83,10 +136,10 @@ export default function PendientesView() {
     window.addEventListener('globals:proyectos-changed', handleExternalChange);
 
     const channel = supabase
-      .channel(`pendientes_user_${userId}`)
+      .channel(`pendientes_live_${userId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'pendientes', filter: `user_id=eq.${userId}` },
+        { event: '*', schema: 'public', table: 'pendientes' },
         () => loadTasks()
       )
       .subscribe();
@@ -97,7 +150,53 @@ export default function PendientesView() {
       window.removeEventListener('globals:proyectos-changed', handleExternalChange);
       supabase.removeChannel(channel);
     };
-  }, [userId, loadTasks]);
+  }, [userId, canAssignResponsable, loadTasks]);
+
+  const handleSelectNewImages = (e) => {
+    const picked = Array.from(e.target?.files || []);
+    if (e.target) e.target.value = '';
+    if (picked.length === 0) return;
+
+    const mapped = picked.slice(0, 6).map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file)
+    }));
+    setNewImages((prev) => [...prev, ...mapped].slice(0, 6));
+  };
+
+  const removeNewImage = (idx) => {
+    setNewImages((prev) => {
+      const target = prev[idx];
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
+  const handleSelectEditImages = (e) => {
+    const picked = Array.from(e.target?.files || []);
+    if (e.target) e.target.value = '';
+    if (picked.length === 0) return;
+
+    const mapped = picked.slice(0, 6).map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file)
+    }));
+    setEditNewImages((prev) => [...prev, ...mapped].slice(0, 6));
+  };
+
+  const removeEditQueuedImage = (idx) => {
+    setEditNewImages((prev) => {
+      const target = prev[idx];
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
+  const removeEditExistingImage = (img) => {
+    const key = img.url || img.path;
+    setEditImages((prev) => prev.filter((item) => (item.url || item.path) !== key));
+    setEditRemovedImages((prev) => [...prev, img]);
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -106,17 +205,38 @@ export default function PendientesView() {
     setCreating(true);
     setError('');
     try {
+      const targetRespId = canAssignResponsable && newResponsableId ? newResponsableId : userId;
+      const respProfile = profiles.find((p) => p.id === targetRespId);
+      const respNombre = targetRespId === userId
+        ? (profile?.nombre || '')
+        : (respProfile?.nombre || respProfile?.email || '');
+
+      const linkedLev = newLevId ? levantamientos.find((l) => String(l.id) === String(newLevId)) : null;
+
       const created = await createPendiente({
         userId,
+        creadoPorNombre: profile?.nombre || '',
+        responsableId: targetRespId,
+        responsableNombre: respNombre,
         titulo: newTitle,
         descripcion: newDesc,
-        fechaLimite: dateInputToIso(newDate)
+        fechaLimite: dateInputToIso(newDate),
+        levantamientoId: linkedLev ? linkedLev.id : null,
+        levantamientoLabel: linkedLev ? formatLevantamientoLabel(linkedLev) : '',
+        imageFiles: newImages.map((i) => i.file)
       });
+
+      newImages.forEach((i) => i.previewUrl && URL.revokeObjectURL(i.previewUrl));
       setTasks((prev) => sortPendientes([created, ...prev]));
       setNewTitle('');
       setNewDesc('');
       setNewDate('');
+      setNewResponsableId('');
+      setNewLevId('');
+      setNewImages([]);
       setShowDescInput(false);
+      setShowAssignRow(false);
+      setShowLevRow(false);
       window.dispatchEvent(new CustomEvent('globals:pendientes-changed'));
     } catch (err) {
       setError(err.message || 'No se pudo guardar el pendiente.');
@@ -153,13 +273,24 @@ export default function PendientesView() {
     setEditTitle(task.titulo || '');
     setEditDesc(task.descripcion || '');
     setEditDate(isoToDateInput(task.fecha_limite));
+    setEditResponsableId(task.responsable_id || task.user_id || '');
+    setEditLevId(task.levantamiento_id || '');
+    setEditImages(Array.isArray(task.imagenes) ? task.imagenes : []);
+    setEditNewImages([]);
+    setEditRemovedImages([]);
   };
 
   const cancelEdit = () => {
+    editNewImages.forEach((i) => i.previewUrl && URL.revokeObjectURL(i.previewUrl));
     setEditingId(null);
     setEditTitle('');
     setEditDesc('');
     setEditDate('');
+    setEditResponsableId('');
+    setEditLevId('');
+    setEditImages([]);
+    setEditNewImages([]);
+    setEditRemovedImages([]);
   };
 
   const handleSaveEdit = async (e) => {
@@ -169,11 +300,37 @@ export default function PendientesView() {
     setSavingEdit(true);
     setError('');
     try {
-      const updated = await updatePendiente(editingId, {
+      const updates = {
         titulo: editTitle.trim(),
         descripcion: editDesc.trim(),
-        fecha_limite: dateInputToIso(editDate)
+        fecha_limite: dateInputToIso(editDate),
+        imagenes: editImages
+      };
+
+      if (canAssignResponsable) {
+        const targetRespId = editResponsableId || userId;
+        const respProfile = profiles.find((p) => p.id === targetRespId);
+        updates.responsable_id = targetRespId;
+        updates.responsable_nombre =
+          targetRespId === userId
+            ? (profile?.nombre || '')
+            : (respProfile?.nombre || respProfile?.email || '');
+      }
+
+      if (editLevId) {
+        const linkedLev = levantamientos.find((l) => String(l.id) === String(editLevId));
+        updates.levantamiento_id = editLevId;
+        if (linkedLev) updates.levantamiento_label = formatLevantamientoLabel(linkedLev);
+      } else {
+        updates.levantamiento_id = null;
+        updates.levantamiento_label = '';
+      }
+
+      const updated = await updatePendiente(editingId, updates, {
+        newFiles: editNewImages.map((i) => i.file),
+        removedImages: editRemovedImages
       });
+
       setTasks((prev) => sortPendientes(prev.map((t) => (t.id === editingId ? updated : t))));
       cancelEdit();
       window.dispatchEvent(new CustomEvent('globals:pendientes-changed'));
@@ -184,12 +341,12 @@ export default function PendientesView() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (task) => {
     const prevTasks = tasks;
-    setTasks((prev) => prev.filter((t) => t.id !== id));
+    setTasks((prev) => prev.filter((t) => t.id !== task.id));
     setConfirmDeleteId(null);
     try {
-      await deletePendiente(id);
+      await deletePendiente(task);
       window.dispatchEvent(new CustomEvent('globals:pendientes-changed'));
     } catch (err) {
       setTasks(prevTasks);
@@ -197,17 +354,55 @@ export default function PendientesView() {
     }
   };
 
+  const handleOpenLevantamiento = async (e, levId) => {
+    e.stopPropagation();
+    if (!levId) return;
+    const found = levantamientos.find((l) => String(l.id) === String(levId));
+    if (found) {
+      setActiveLevModal(found);
+      return;
+    }
+    try {
+      const { data } = await supabase
+        .from('levantamientos')
+        .select('*')
+        .eq('id', levId)
+        .single();
+      if (data) setActiveLevModal(data);
+    } catch {
+      setError('No se pudo abrir el levantamiento vinculado.');
+    }
+  };
+
+  const myTasks = useMemo(
+    () => tasks.filter((t) => t.user_id === userId || t.responsable_id === userId),
+    [tasks, userId]
+  );
+
+  const teamTasks = useMemo(
+    () => tasks.filter((t) => !t.completado && t.responsable_id && t.responsable_id !== userId),
+    [tasks, userId]
+  );
+
   const counts = useMemo(() => {
-    const pending = tasks.filter((t) => !t.completado).length;
-    const done = tasks.length - pending;
-    return { pending, done, all: tasks.length };
-  }, [tasks]);
+    const pending = myTasks.filter((t) => !t.completado).length;
+    const done = myTasks.length - pending;
+    return { pending, done, all: myTasks.length, team: teamTasks.length };
+  }, [myTasks, teamTasks]);
 
   const visibleTasks = useMemo(() => {
-    if (filter === 'pendientes') return tasks.filter((t) => !t.completado);
-    if (filter === 'completadas') return tasks.filter((t) => t.completado);
-    return tasks;
-  }, [tasks, filter]);
+    if (filter === 'equipo') return teamTasks;
+    if (filter === 'pendientes') return myTasks.filter((t) => !t.completado);
+    if (filter === 'completadas') return myTasks.filter((t) => t.completado);
+    return myTasks;
+  }, [myTasks, teamTasks, filter]);
+
+  const disenadores = useMemo(
+    () => profiles.filter((p) => p.rol === ROLES.DISENADOR),
+    [profiles]
+  );
+
+  const showSecondarySelects = (canAssignResponsable && showAssignRow) || showLevRow;
 
   return (
     <div className={styles.page}>
@@ -238,6 +433,15 @@ export default function PendientesView() {
             >
               Todas <span>{counts.all}</span>
             </button>
+            {canAssignResponsable && (
+              <button
+                type="button"
+                className={`${styles.tab} ${filter === 'equipo' ? styles.activeTab : ''}`}
+                onClick={() => setFilter('equipo')}
+              >
+                Equipo <span>{counts.team}</span>
+              </button>
+            )}
           </nav>
         </header>
 
@@ -263,12 +467,57 @@ export default function PendientesView() {
               />
             </label>
 
+            <input
+              ref={newFileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={handleSelectNewImages}
+            />
             <button
               type="button"
-              className={`${styles.noteToggle} ${showDescInput ? styles.activeNote : ''}`}
+              className={`${styles.toolToggle} ${newImages.length > 0 ? styles.activeTool : ''}`}
+              onClick={() => newFileInputRef.current?.click()}
+              title="Adjuntar imagen"
+              aria-label="Adjuntar imagen"
+              disabled={creating}
+            >
+              <ImagePlus size={16} />
+              {newImages.length > 0 && <span className={styles.toolDot}>{newImages.length}</span>}
+            </button>
+
+            <button
+              type="button"
+              className={`${styles.toolToggle} ${showLevRow || newLevId ? styles.activeTool : ''}`}
+              onClick={() => setShowLevRow((v) => !v)}
+              title="Vincular levantamiento"
+              aria-label="Vincular levantamiento"
+              disabled={creating}
+            >
+              <ClipboardList size={16} />
+            </button>
+
+            {canAssignResponsable && (
+              <button
+                type="button"
+                className={`${styles.toolToggle} ${showAssignRow || newResponsableId ? styles.activeTool : ''}`}
+                onClick={() => setShowAssignRow((v) => !v)}
+                title="Asignar responsable"
+                aria-label="Asignar responsable"
+                disabled={creating}
+              >
+                <User size={16} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`${styles.toolToggle} ${showDescInput ? styles.activeTool : ''}`}
               onClick={() => setShowDescInput((v) => !v)}
               title="Agregar nota"
               aria-label="Agregar nota"
+              disabled={creating}
             >
               <AlignLeft size={16} />
             </button>
@@ -279,9 +528,53 @@ export default function PendientesView() {
               disabled={creating || !newTitle.trim()}
             >
               <Plus size={16} />
-              <span>Agregar</span>
+              <span>{creating ? 'Guardando...' : 'Agregar'}</span>
             </button>
           </div>
+
+          {showSecondarySelects && (
+            <div className={styles.extrasRow}>
+              {canAssignResponsable && showAssignRow && (
+                <label className={styles.inlineSelect}>
+                  <User size={14} />
+                  <select
+                    value={newResponsableId}
+                    onChange={(e) => setNewResponsableId(e.target.value)}
+                    disabled={creating}
+                    aria-label="Responsable"
+                  >
+                    <option value="">Para mí ({profile?.nombre || 'Yo'})</option>
+                    {profiles
+                      .filter((p) => p.id !== userId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nombre || p.email}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+
+              {showLevRow && (
+                <label className={styles.inlineSelect}>
+                  <ClipboardList size={14} />
+                  <select
+                    value={newLevId}
+                    onChange={(e) => setNewLevId(e.target.value)}
+                    disabled={creating}
+                    aria-label="Levantamiento"
+                  >
+                    <option value="">Sin levantamiento</option>
+                    {levantamientos.map((lev) => (
+                      <option key={lev.id} value={lev.id}>
+                        {formatLevantamientoLabel(lev)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
 
           {showDescInput && (
             <input
@@ -292,6 +585,24 @@ export default function PendientesView() {
               onChange={(e) => setNewDesc(e.target.value)}
               disabled={creating}
             />
+          )}
+
+          {newImages.length > 0 && (
+            <div className={styles.previewStrip}>
+              {newImages.map((img, idx) => (
+                <div key={img.previewUrl} className={styles.previewItem}>
+                  <img src={img.previewUrl} alt="Vista previa" />
+                  <button
+                    type="button"
+                    className={styles.previewRemove}
+                    onClick={() => removeNewImage(idx)}
+                    aria-label="Quitar imagen"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
         </form>
 
@@ -305,7 +616,9 @@ export default function PendientesView() {
           <p className={styles.emptyState}>
             {filter === 'completadas'
               ? 'Sin tareas completadas.'
-              : 'Sin pendientes.'}
+              : filter === 'equipo'
+                ? 'Sin pendientes asignados al equipo.'
+                : 'Sin pendientes.'}
           </p>
         ) : (
           <ul className={styles.list}>
@@ -314,6 +627,15 @@ export default function PendientesView() {
               const deadlineLabel = formatTaskDeadline(task.fecha_limite, task.completado);
               const isEditing = editingId === task.id;
               const isConfirmingDel = confirmDeleteId === task.id;
+              const images = Array.isArray(task.imagenes) ? task.imagenes : [];
+              const showAssignee =
+                Boolean(task.responsable_nombre) &&
+                (task.responsable_id !== userId || filter === 'equipo');
+              const showCreator =
+                Boolean(task.creado_por_nombre) &&
+                task.user_id !== userId &&
+                task.responsable_id === userId;
+              const hasMetaLine = showAssignee || showCreator || Boolean(task.levantamiento_id);
 
               if (isEditing) {
                 return (
@@ -334,16 +656,106 @@ export default function PendientesView() {
                         value={editDesc}
                         onChange={(e) => setEditDesc(e.target.value)}
                       />
-                      <div className={styles.editFoot}>
-                        <label className={styles.datePicker}>
-                          <Calendar size={14} />
-                          <input
-                            type="date"
-                            value={editDate}
-                            onChange={(e) => setEditDate(e.target.value)}
-                            aria-label="Fecha límite"
-                          />
+
+                      <div className={styles.editExtras}>
+                        {canAssignResponsable && (
+                          <label className={styles.inlineSelect}>
+                            <User size={14} />
+                            <select
+                              value={editResponsableId}
+                              onChange={(e) => setEditResponsableId(e.target.value)}
+                              aria-label="Responsable"
+                            >
+                              <option value={userId}>Para mí ({profile?.nombre || 'Yo'})</option>
+                              {profiles
+                                .filter((p) => p.id !== userId)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.nombre || p.email}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        )}
+
+                        <label className={styles.inlineSelect}>
+                          <ClipboardList size={14} />
+                          <select
+                            value={editLevId}
+                            onChange={(e) => setEditLevId(e.target.value)}
+                            aria-label="Levantamiento"
+                          >
+                            <option value="">Sin levantamiento</option>
+                            {levantamientos.map((lev) => (
+                              <option key={lev.id} value={lev.id}>
+                                {formatLevantamientoLabel(lev)}
+                              </option>
+                            ))}
+                          </select>
                         </label>
+                      </div>
+
+                      {(editImages.length > 0 || editNewImages.length > 0) && (
+                        <div className={styles.previewStrip}>
+                          {editImages.map((img) => (
+                            <div key={img.url || img.path} className={styles.previewItem}>
+                              <img src={getCloudinaryThumbUrl(img.url || img.path, 160)} alt={img.nombre || 'Imagen'} />
+                              <button
+                                type="button"
+                                className={styles.previewRemove}
+                                onClick={() => removeEditExistingImage(img)}
+                                aria-label="Eliminar imagen"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                          {editNewImages.map((img, idx) => (
+                            <div key={img.previewUrl} className={styles.previewItem}>
+                              <img src={img.previewUrl} alt="Nueva imagen" />
+                              <button
+                                type="button"
+                                className={styles.previewRemove}
+                                onClick={() => removeEditQueuedImage(idx)}
+                                aria-label="Quitar imagen"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className={styles.editFoot}>
+                        <div className={styles.editLeftControls}>
+                          <label className={styles.datePicker}>
+                            <Calendar size={14} />
+                            <input
+                              type="date"
+                              value={editDate}
+                              onChange={(e) => setEditDate(e.target.value)}
+                              aria-label="Fecha límite"
+                            />
+                          </label>
+
+                          <input
+                            ref={editFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            hidden
+                            onChange={handleSelectEditImages}
+                          />
+                          <button
+                            type="button"
+                            className={styles.editPhotoBtn}
+                            onClick={() => editFileInputRef.current?.click()}
+                          >
+                            <ImagePlus size={14} />
+                            <span>Imagen</span>
+                          </button>
+                        </div>
+
                         <div className={styles.editBtns}>
                           <button type="button" className={styles.btnCancel} onClick={cancelEdit}>
                             Cancelar
@@ -353,7 +765,7 @@ export default function PendientesView() {
                             className={styles.btnSave}
                             disabled={savingEdit || !editTitle.trim()}
                           >
-                            Guardar
+                            {savingEdit ? 'Guardando...' : 'Guardar'}
                           </button>
                         </div>
                       </div>
@@ -376,6 +788,56 @@ export default function PendientesView() {
                   <div className={styles.body} onClick={() => handleToggle(task)}>
                     <span className={styles.title}>{task.titulo}</span>
                     {task.descripcion && <span className={styles.desc}>{task.descripcion}</span>}
+
+                    {hasMetaLine && (
+                      <div className={styles.metaLine}>
+                        {showAssignee && (
+                          <span className={styles.metaText}>
+                            <User size={12} />
+                            {task.responsable_nombre}
+                          </span>
+                        )}
+                        {showCreator && (
+                          <span className={styles.metaText}>
+                            De {task.creado_por_nombre}
+                          </span>
+                        )}
+                        {task.levantamiento_id && (
+                          <button
+                            type="button"
+                            className={styles.levLink}
+                            onClick={(e) => handleOpenLevantamiento(e, task.levantamiento_id)}
+                            title="Abrir levantamiento vinculado"
+                          >
+                            <ClipboardList size={12} />
+                            <span>{task.levantamiento_label || 'Ver levantamiento'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {images.length > 0 && (
+                      <div className={styles.thumbRow} onClick={(e) => e.stopPropagation()}>
+                        {images.map((img, idx) => {
+                          const fullUrl = img.url || img.path;
+                          return (
+                            <button
+                              key={fullUrl || idx}
+                              type="button"
+                              className={styles.thumbBtn}
+                              onClick={() => setLightboxImage({ url: fullUrl, name: img.nombre || task.titulo })}
+                              title="Ver imagen"
+                            >
+                              <img
+                                src={getCloudinaryThumbUrl(fullUrl, 180)}
+                                alt={img.nombre || 'Adjunto'}
+                                loading="lazy"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {deadlineLabel && (
@@ -388,7 +850,7 @@ export default function PendientesView() {
                         <button
                           type="button"
                           className={styles.confirmYes}
-                          onClick={() => handleDelete(task.id)}
+                          onClick={() => handleDelete(task)}
                         >
                           Eliminar
                         </button>
@@ -430,6 +892,32 @@ export default function PendientesView() {
           </ul>
         )}
       </main>
+
+      {lightboxImage && (
+        <ImageLightbox
+          src={lightboxImage.url}
+          alt={lightboxImage.name}
+          downloadName={lightboxImage.name}
+          onClose={() => setLightboxImage(null)}
+        />
+      )}
+
+      {activeLevModal && (
+        <LevantamientoEditorModal
+          session={session}
+          profile={profile}
+          initialLev={activeLevModal}
+          empleados={profiles}
+          disenadores={disenadores}
+          canConvert={canConvertLev}
+          canDelete={false}
+          onClose={() => setActiveLevModal(null)}
+          onSaved={() => {
+            setActiveLevModal(null);
+            loadContext();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { supabase } from '../supabase';
+import { isImageFile, prepareImageFile } from '../utils/safeImageUpload';
+import { uploadMediaFile, deleteMediaItems } from './mediaService';
 
 const CARACAS_OFFSET = '-04:00';
 const SOON_HOURS = 48;
@@ -18,13 +20,12 @@ export function isoToDateInput(iso) {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    const parts = new Intl.DateTimeFormat('en-CA', {
+    return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Caracas',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'
     }).format(d);
-    return parts;
   } catch {
     return '';
   }
@@ -94,27 +95,110 @@ export function sortPendientes(list = []) {
   });
 }
 
-export async function fetchPendientes(userId) {
+export function formatLevantamientoLabel(lev) {
+  if (!lev) return '';
+  return [lev.cliente_empresa, lev.tipo_trabajo].filter(Boolean).join(' · ') || 'Levantamiento';
+}
+
+export async function fetchPendientes(userId, isAdmin = false) {
   if (!userId) return [];
-  const { data, error } = await supabase
+
+  let query = supabase
     .from('pendientes')
     .select('*')
-    .eq('user_id', userId)
     .order('created_at', { ascending: false });
 
+  if (!isAdmin) {
+    query = query.or(`user_id.eq.${userId},responsable_id.eq.${userId}`);
+  }
+
+  const { data, error } = await query;
   if (error) throw error;
   return sortPendientes(data || []);
 }
 
-export async function createPendiente({ userId, titulo, descripcion = '', fechaLimite = null }) {
-  const { data, error } = await supabase
+export async function fetchPendientesContext({ includeProfiles = false } = {}) {
+  const tasks = [
+    supabase
+      .from('levantamientos')
+      .select('*')
+      .neq('estado', 'archivado')
+      .order('created_at', { ascending: false })
+      .limit(80)
+  ];
+
+  if (includeProfiles) {
+    tasks.push(
+      supabase
+        .from('profiles')
+        .select('id, nombre, email, rol, cargo')
+        .eq('activo', true)
+        .neq('rol', 'pendiente')
+        .order('nombre', { ascending: true })
+    );
+  }
+
+  const [levRes, profRes] = await Promise.all(tasks);
+  return {
+    levantamientos: levRes?.error ? [] : levRes?.data || [],
+    profiles: profRes?.error ? [] : profRes?.data || []
+  };
+}
+
+export async function uploadPendienteImage(taskId, file) {
+  let fileToUpload = file;
+  if (isImageFile(file)) {
+    fileToUpload = await prepareImageFile(file, {
+      maxSizeMB: 0.25,
+      maxWidthOrHeight: 1280,
+      quality: 0.72
+    });
+  }
+
+  const uploaded = await uploadMediaFile(fileToUpload, {
+    folder: `pendientes/${taskId || 'general'}`,
+    resourceType: 'image',
+    fileName: fileToUpload.name || `pendiente-${Date.now()}.webp`
+  });
+
+  return {
+    nombre: file.name || fileToUpload.name || 'imagen.webp',
+    url: uploaded.url,
+    path: uploaded.url,
+    public_id: uploaded.public_id,
+    resource_type: uploaded.resource_type,
+    provider: 'cloudinary',
+    size: uploaded.bytes || fileToUpload.size || 0,
+    uploaded_at: new Date().toISOString()
+  };
+}
+
+export async function createPendiente({
+  userId,
+  creadoPorNombre = '',
+  responsableId = null,
+  responsableNombre = '',
+  titulo,
+  descripcion = '',
+  fechaLimite = null,
+  levantamientoId = null,
+  levantamientoLabel = '',
+  imageFiles = []
+}) {
+  const { data: created, error } = await supabase
     .from('pendientes')
     .insert([
       {
         user_id: userId,
+        responsable_id: responsableId || userId,
+        responsable_nombre: responsableNombre || creadoPorNombre || '',
+        creado_por_nombre: creadoPorNombre || '',
         titulo: titulo.trim(),
         descripcion: descripcion.trim(),
         fecha_limite: fechaLimite,
+        levantamiento_id: levantamientoId || null,
+        levantamiento_label: levantamientoLabel || '',
+        imagenes: [],
         completado: false
       }
     ])
@@ -122,14 +206,48 @@ export async function createPendiente({ userId, titulo, descripcion = '', fechaL
     .single();
 
   if (error) throw error;
-  return data;
+
+  if (imageFiles.length > 0) {
+    const uploadedImages = [];
+    for (const file of imageFiles) {
+      const meta = await uploadPendienteImage(created.id, file);
+      uploadedImages.push(meta);
+    }
+
+    const { data: updated, error: upErr } = await supabase
+      .from('pendientes')
+      .update({
+        imagenes: uploadedImages,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', created.id)
+      .select('*')
+      .single();
+
+    if (upErr) throw upErr;
+    return updated;
+  }
+
+  return created;
 }
 
-export async function updatePendiente(id, updates) {
+export async function updatePendiente(id, updates, { newFiles = [], removedImages = [] } = {}) {
+  const finalUpdates = { ...updates };
+
+  if (newFiles.length > 0) {
+    const uploaded = [];
+    for (const file of newFiles) {
+      const meta = await uploadPendienteImage(id, file);
+      uploaded.push(meta);
+    }
+    const existing = Array.isArray(finalUpdates.imagenes) ? finalUpdates.imagenes : [];
+    finalUpdates.imagenes = [...existing, ...uploaded];
+  }
+
   const { data, error } = await supabase
     .from('pendientes')
     .update({
-      ...updates,
+      ...finalUpdates,
       updated_at: new Date().toISOString()
     })
     .eq('id', id)
@@ -137,10 +255,24 @@ export async function updatePendiente(id, updates) {
     .single();
 
   if (error) throw error;
+
+  if (removedImages.length > 0) {
+    await deleteMediaItems(removedImages);
+  }
+
   return data;
 }
 
-export async function deletePendiente(id) {
+export async function deletePendiente(taskOrId) {
+  const id = typeof taskOrId === 'object' ? taskOrId.id : taskOrId;
+  const images = typeof taskOrId === 'object' && Array.isArray(taskOrId.imagenes)
+    ? taskOrId.imagenes
+    : [];
+
+  if (images.length > 0) {
+    await deleteMediaItems(images);
+  }
+
   const { error } = await supabase.from('pendientes').delete().eq('id', id);
   if (error) throw error;
 }

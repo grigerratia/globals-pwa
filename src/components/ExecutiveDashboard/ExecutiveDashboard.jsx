@@ -92,7 +92,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
           ? supabase
               .from('pendientes')
               .select('id')
-              .eq('user_id', userId)
+              .or(`user_id.eq.${userId},responsable_id.eq.${userId}`)
               .eq('completado', false)
           : Promise.resolve({ data: [], error: null }),
         supabase.from('proyectos').select('id, estado')
