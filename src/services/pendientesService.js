@@ -100,19 +100,15 @@ export function formatLevantamientoLabel(lev) {
   return [lev.cliente_empresa, lev.tipo_trabajo].filter(Boolean).join(' · ') || 'Levantamiento';
 }
 
-export async function fetchPendientes(userId, isAdmin = false) {
+export async function fetchPendientes(userId) {
   if (!userId) return [];
 
-  let query = supabase
+  const { data, error } = await supabase
     .from('pendientes')
     .select('*')
+    .or(`user_id.eq.${userId},responsable_id.eq.${userId}`)
     .order('created_at', { ascending: false });
 
-  if (!isAdmin) {
-    query = query.or(`user_id.eq.${userId},responsable_id.eq.${userId}`);
-  }
-
-  const { data, error } = await query;
   if (error) throw error;
   return sortPendientes(data || []);
 }

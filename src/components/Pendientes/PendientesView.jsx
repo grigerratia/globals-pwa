@@ -79,7 +79,7 @@ export default function PendientesView() {
   const loadTasks = useCallback(async () => {
     if (!userId) return;
     try {
-      const data = await fetchPendientes(userId, canAssignResponsable);
+      const data = await fetchPendientes(userId);
       setTasks(data);
       setError('');
     } catch (err) {
@@ -91,7 +91,7 @@ export default function PendientesView() {
     } finally {
       setLoading(false);
     }
-  }, [userId, canAssignResponsable]);
+  }, [userId]);
 
   const loadContext = useCallback(async () => {
     if (!userId) return;
@@ -109,7 +109,7 @@ export default function PendientesView() {
     let mounted = true;
 
     Promise.all([
-      fetchPendientes(userId, canAssignResponsable),
+      fetchPendientes(userId),
       fetchPendientesContext({ includeProfiles: canAssignResponsable })
     ])
       .then(([data, ctx]) => {
@@ -379,23 +379,23 @@ export default function PendientesView() {
     [tasks, userId]
   );
 
-  const teamTasks = useMemo(
-    () => tasks.filter((t) => !t.completado && t.responsable_id && t.responsable_id !== userId),
+  const delegatedTasks = useMemo(
+    () => tasks.filter((t) => !t.completado && t.user_id === userId && t.responsable_id && t.responsable_id !== userId),
     [tasks, userId]
   );
 
   const counts = useMemo(() => {
     const pending = myTasks.filter((t) => !t.completado).length;
     const done = myTasks.length - pending;
-    return { pending, done, all: myTasks.length, team: teamTasks.length };
-  }, [myTasks, teamTasks]);
+    return { pending, done, all: myTasks.length, delegated: delegatedTasks.length };
+  }, [myTasks, delegatedTasks]);
 
   const visibleTasks = useMemo(() => {
-    if (filter === 'equipo') return teamTasks;
+    if (filter === 'delegados') return delegatedTasks;
     if (filter === 'pendientes') return myTasks.filter((t) => !t.completado);
     if (filter === 'completadas') return myTasks.filter((t) => t.completado);
     return myTasks;
-  }, [myTasks, teamTasks, filter]);
+  }, [myTasks, delegatedTasks, filter]);
 
   const disenadores = useMemo(
     () => profiles.filter((p) => p.rol === ROLES.DISENADOR),
@@ -436,10 +436,10 @@ export default function PendientesView() {
             {canAssignResponsable && (
               <button
                 type="button"
-                className={`${styles.tab} ${filter === 'equipo' ? styles.activeTab : ''}`}
-                onClick={() => setFilter('equipo')}
+                className={`${styles.tab} ${filter === 'delegados' ? styles.activeTab : ''}`}
+                onClick={() => setFilter('delegados')}
               >
-                Equipo <span>{counts.team}</span>
+                Delegados <span>{counts.delegated}</span>
               </button>
             )}
           </nav>
@@ -616,8 +616,8 @@ export default function PendientesView() {
           <p className={styles.emptyState}>
             {filter === 'completadas'
               ? 'Sin tareas completadas.'
-              : filter === 'equipo'
-                ? 'Sin pendientes asignados al equipo.'
+              : filter === 'delegados'
+                ? 'Sin pendientes delegados.'
                 : 'Sin pendientes.'}
           </p>
         ) : (
@@ -630,11 +630,12 @@ export default function PendientesView() {
               const images = Array.isArray(task.imagenes) ? task.imagenes : [];
               const showAssignee =
                 Boolean(task.responsable_nombre) &&
-                (task.responsable_id !== userId || filter === 'equipo');
+                (task.responsable_id !== userId || filter === 'delegados');
               const showCreator =
                 Boolean(task.creado_por_nombre) &&
                 task.user_id !== userId &&
                 task.responsable_id === userId;
+              const isCreator = task.user_id === userId;
               const hasMetaLine = showAssignee || showCreator || Boolean(task.levantamiento_id);
 
               if (isEditing) {
@@ -658,7 +659,7 @@ export default function PendientesView() {
                       />
 
                       <div className={styles.editExtras}>
-                        {canAssignResponsable && (
+                        {canAssignResponsable && isCreator && (
                           <label className={styles.inlineSelect}>
                             <User size={14} />
                             <select
@@ -874,15 +875,17 @@ export default function PendientesView() {
                         >
                           <Pencil size={15} />
                         </button>
-                        <button
-                          type="button"
-                          className={`${styles.iconBtn} ${styles.danger}`}
-                          onClick={() => setConfirmDeleteId(task.id)}
-                          aria-label="Eliminar"
-                          title="Eliminar"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {isCreator && (
+                          <button
+                            type="button"
+                            className={`${styles.iconBtn} ${styles.danger}`}
+                            onClick={() => setConfirmDeleteId(task.id)}
+                            aria-label="Eliminar"
+                            title="Eliminar"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
