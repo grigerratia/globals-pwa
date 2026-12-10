@@ -268,11 +268,11 @@ export default function LevantamientoEditorModal({
         lev: current,
         columnaDestino
       });
-      setOkMsg('Proyecto creado en el Tablero.');
+      setOkMsg('Trabajo creado.');
       onSaved?.();
       setTimeout(() => {
         onClose();
-        navigate('/tablero');
+        navigate('/trabajos');
       }, 650);
     } catch (err) {
       setError(err.message || 'No se pudo crear el proyecto.');

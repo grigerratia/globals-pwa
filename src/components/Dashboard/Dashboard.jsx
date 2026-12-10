@@ -443,8 +443,8 @@ Dame un reporte ejecutivo MUY conciso (máximo 150 palabras en viñetas) con:
               <section className={styles.card}>
                 <div className={styles.cardHead}>
                   <h3>Proyectos que requieren atención (+3 días)</h3>
-                  <button type="button" className={styles.linkBtn} onClick={() => navigate('/tablero')}>
-                    Ir al tablero <ChevronRight size={14} />
+                  <button type="button" className={styles.linkBtn} onClick={() => navigate('/trabajos')}>
+                    Ver trabajos <ChevronRight size={14} />
                   </button>
                 </div>
 

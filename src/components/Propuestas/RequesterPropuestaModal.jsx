@@ -466,10 +466,10 @@ export default function RequesterPropuestaModal({
                     className={styles.btnGreen}
                     onClick={() => {
                       onClose();
-                      navigate('/tablero');
+                      navigate('/trabajos');
                     }}
                   >
-                    <ExternalLink size={15} /> Ir al Tablero
+                    <ExternalLink size={15} /> Ver en Trabajos
                   </button>
                 </div>
               )}

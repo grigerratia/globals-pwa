@@ -28,16 +28,16 @@
 }
 
 .mainContent {
-  max-width: 1120px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 1.25rem;
+  padding: 1.4rem 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 1.45rem;
 
   @media (max-width: 640px) {
-    padding: 0.9rem;
-    gap: 0.95rem;
+    padding: 0.95rem 0.9rem;
+    gap: 1.1rem;
   }
 }
 
@@ -45,7 +45,6 @@
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  position: relative;
 }
 
 .searchWrap {
@@ -53,124 +52,14 @@
   min-width: 0;
 }
 
-.desktopToolbarActions {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-shrink: 0;
-
-  @media (max-width: 768px) {
-    display: none;
-  }
-}
-
-.btnTool {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  height: 38px;
-  padding: 0 0.8rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font-size: 0.83rem;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-
-  svg { color: var(--gold-luxury); }
-
-  &:hover {
-    border-color: var(--gold-border);
-    background: var(--gold-soft);
-    color: var(--ink-primary);
-  }
-
-  &.active {
-    background: var(--gold-soft);
-    border-color: var(--gold-luxury);
-    color: var(--ink-primary);
-    font-weight: 600;
-  }
-
-  &.danger {
-    color: var(--danger);
-    svg { color: var(--danger); }
-    &:hover {
-      background: var(--danger-bg);
-      border-color: var(--danger-border);
-    }
-  }
-}
-
-.mobileToolbarActions {
-  display: none;
-  position: relative;
-  flex-shrink: 0;
-
-  @media (max-width: 768px) {
-    display: block;
-  }
-}
-
-.btnMobileMenu {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--gold-luxury);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.mobileToolbarDropdown {
-  position: absolute;
-  top: 44px;
-  right: 0;
-  width: 190px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  padding: 0.35rem;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-
-  button {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    width: 100%;
-    padding: 0.6rem 0.7rem;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--ink-primary);
-    font-size: 0.86rem;
-    font-weight: 500;
-    cursor: pointer;
-    text-align: left;
-
-    svg { color: var(--gold-luxury); }
-    &:hover { background: var(--gold-soft); }
-  }
-}
-
-/* 6 tarjetas de fases: colores distintos intactos + títulos grandes y limpios */
+/* 4 tarjetas principales: grid 2x2 equilibrado en PC y móvil */
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.8rem;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.95rem;
 
-  @media (max-width: 760px) {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 0.65rem;
+  @media (max-width: 640px) {
+    gap: 0.7rem;
   }
 }
 
@@ -178,15 +67,15 @@
   position: relative;
   border: none;
   border-radius: var(--radius-md);
-  padding: 1.15rem 1.2rem;
+  padding: 1.45rem 1.5rem;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.85rem;
+  gap: 1.15rem;
   text-align: left;
   color: #FFFFFF;
-  min-height: 124px;
+  min-height: 146px;
   box-shadow: var(--shadow-xs);
   transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
 
@@ -201,18 +90,16 @@
   }
 
   @media (max-width: 640px) {
-    padding: 1rem;
-    min-height: 112px;
-    gap: 0.65rem;
+    padding: 1.1rem 1.05rem;
+    min-height: 122px;
+    gap: 0.85rem;
   }
 }
 
 .cardLevantamiento { background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%); }
 .cardDiseno        { background: linear-gradient(135deg, #6366F1 0%, #4F46E5 100%); }
-.cardLogistica     { background: linear-gradient(135deg, #F29718 0%, #DC830A 100%); }
-.cardFabricacion   { background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%); }
-.cardInstalacion   { background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%); }
-.cardEntregado     { background: linear-gradient(135deg, #16A34A 0%, #15803D 100%); }
+.cardPendientes    { background: linear-gradient(135deg, #F29718 0%, #DC830A 100%); }
+.cardTrabajos      { background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%); }
 
 .kpiHeader {
   display: flex;
@@ -220,24 +107,24 @@
 
   h3 {
     margin: 0;
-    font-size: 1.38rem;
-    font-weight: 600;
+    font-size: 1.48rem;
+    font-weight: 700;
     color: #FFFFFF;
     line-height: 1.18;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
 
     @media (max-width: 640px) {
-      font-size: 1.22rem;
+      font-size: 1.24rem;
     }
 
     @media (max-width: 390px) {
-      font-size: 1.14rem;
+      font-size: 1.12rem;
     }
   }
 }
 
 .kpiIcon {
-  opacity: 0.82;
+  opacity: 0.85;
   flex-shrink: 0;
 }
 
@@ -248,10 +135,10 @@
 }
 
 .kpiValue {
-  font-size: 2.55rem;
-  font-weight: 600;
+  font-size: 2.75rem;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   color: #FFFFFF;
 
@@ -260,14 +147,10 @@
   }
 }
 
-.kpiArrow {
-  opacity: 0.7;
-}
-
 .activitySection {
   margin-top: 0.35rem;
   border-top: 1px solid var(--border-subtle);
-  padding-top: 1rem;
+  padding-top: 1.15rem;
 }
 
 .sectionHeader {
@@ -275,11 +158,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.55rem;
 
   h2 {
     margin: 0;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -293,31 +176,28 @@
 }
 
 .btnRefresh {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: none;
+  padding: 0.25rem 0.5rem;
   border-radius: var(--radius-sm);
-  padding: 0.32rem 0.7rem;
   font-size: 0.8rem;
   font-weight: 500;
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
   cursor: pointer;
 
   &:hover {
-    border-color: var(--gold-border);
     background: var(--gold-soft);
     color: var(--ink-primary);
   }
 }
 
 .activityList {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .activityItem {
-  padding: 0.82rem 1rem;
+  padding: 0.82rem 0.45rem;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -373,10 +253,9 @@
 
 .btnMoreLogs {
   width: 100%;
-  padding: 0.68rem;
+  padding: 0.7rem;
   border: none;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  background: transparent;
   color: var(--gold-text);
   font-size: 0.84rem;
   font-weight: 500;
@@ -386,132 +265,9 @@
 }
 
 .emptyText {
-  padding: 1.5rem;
+  padding: 1.5rem 0;
   text-align: center;
   color: var(--ink-muted);
   font-size: 0.88rem;
   margin: 0;
-}
-
-.modalOverlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(76, 86, 100, 0.45);
-  z-index: 9000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-
-  @media (max-width: 640px) {
-    padding: 0;
-    align-items: flex-end;
-  }
-}
-
-.modalCard {
-  background: var(--bg-surface);
-  width: 100%;
-  max-width: 560px;
-  max-height: 82vh;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-md);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-
-  @media (max-width: 640px) {
-    max-height: 85dvh;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-  }
-}
-
-.modalHeader {
-  padding: 1rem 1.15rem;
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-
-  h3 {
-    margin: 0;
-    font-size: 1.12rem;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  button {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-sm);
-    border: none;
-    background: transparent;
-    color: var(--ink-secondary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--bg-subtle);
-      color: var(--ink-primary);
-    }
-  }
-}
-
-.modalBody {
-  overflow-y: auto;
-  flex: 1;
-}
-
-.modalRow {
-  padding: 0.85rem 1.15rem;
-  border-bottom: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  cursor: pointer;
-
-  &:last-child { border-bottom: none; }
-  &:hover { background: var(--gold-soft); }
-}
-
-.modalRowMain {
-  min-width: 0;
-  flex: 1;
-
-  strong {
-    display: block;
-    font-size: 0.96rem;
-    font-weight: 600;
-    color: var(--ink-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  span {
-    display: block;
-    font-size: 0.82rem;
-    color: var(--ink-secondary);
-    margin-top: 0.15rem;
-  }
-}
-
-.daysTag {
-  font-size: 0.76rem;
-  font-weight: 500;
-  padding: 0.18rem 0.45rem;
-  border-radius: var(--radius-xs);
-  background: var(--bg-subtle);
-  color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-
-  &.late {
-    background: var(--danger-bg);
-    color: var(--danger);
-  }
 }

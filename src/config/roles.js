@@ -98,7 +98,7 @@ export const canAccessWhatsAppAdmin = (rol) =>
 export const canManageWhatsAppConnection = (rol) =>
   [ROLES.MASTER, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
-export const canUseDinamo = (rol) => isBoardManager(rol);
+export const canUseDinamo = (rol) => isBoardManager(rol) || rol === ROLES.ADMIN_RRHH;
 
 export const getDefaultRoute = (rol) => {
   if (rol === ROLES.ADMIN_RRHH) return '/admin';

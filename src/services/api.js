@@ -3,7 +3,7 @@ import { supabase } from '../supabase';
 const BACKEND_URL = (
   import.meta.env.VITE_BACKEND_URL ||
   import.meta.env.VITE_API_URL ||
-  'https://globals-backend.onrender.com'
+  'https://globals-backend-no9i.onrender.com'
 ).replace(/\/$/, '');
 
 async function getAccessToken() {

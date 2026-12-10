@@ -9,6 +9,7 @@ export async function sendDinamoMessage(textMessage, { reset = false } = {}) {
 
     if (data?.mutated && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('globals:proyectos-changed'));
+      window.dispatchEvent(new CustomEvent('globals:pendientes-changed'));
     }
 
     return data?.reply || 'No recibí respuesta del servidor.';

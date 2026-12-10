@@ -2,35 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
-  CheckCircle,
-  Wrench,
-  X,
-  Archive,
-  Trash2,
-  MoreVertical,
   ClipboardList,
   Palette,
-  Package,
-  Truck,
+  ListChecks,
+  Briefcase,
   ChevronRight
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isBoardManager, canAccessPropuestas } from '../../config/roles';
+import { canAccessPropuestas } from '../../config/roles';
+import { listOfflineLevantamientos } from '../../utils/offlineLevantamientos';
 import styles from './ExecutiveDashboard.module.scss';
 import GlobalSearch from '../GlobalSearch/GlobalSearch';
-import CanceladosModal from '../Modals/CanceladosModal';
 import TopHeader from '../TopHeader/TopHeader';
-import PropuestasHeroCard from '../Propuestas/PropuestasHeroCard';
 import ProjectDetailModal from '../Modals/ProjectDetailModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
-
-function calcDays(p) {
-  const ref = p?.fecha_ultima_actualizacion || p?.fecha_creacion;
-  if (!ref) return 0;
-  const diff = Math.floor((Date.now() - new Date(ref).getTime()) / 86400000);
-  return diff >= 0 ? diff : 0;
-}
 
 const isValidActivityLog = (log) => {
   if (!log || !log.accion) return false;
@@ -40,26 +26,37 @@ const isValidActivityLog = (log) => {
   return true;
 };
 
+const isClosedOrInactiveProject = (estado) => {
+  const e = String(estado || '').toLowerCase().trim();
+  return (
+    e.includes('cancelado') ||
+    e === 'archivado' ||
+    e.includes('entregado') ||
+    e.includes('pagado y cerrado') ||
+    e === 'cerrado'
+  );
+};
+
 export default function ExecutiveDashboard({ session: sessionProp }) {
   const { session: ctxSession, profile } = useAuth();
   const session = sessionProp || ctxSession;
+  const userId = session?.user?.id;
   const navigate = useNavigate();
 
-  const [proyectos, setProyectos] = useState([]);
+  const [counts, setCounts] = useState({
+    levantamientos: 0,
+    diseno: 0,
+    pendientes: 0,
+    trabajos: 0
+  });
   const [estados, setEstados] = useState([]);
-  const [propuestasStats, setPropuestasStats] = useState({ activas: 0, enRevision: 0 });
   const [cargando, setCargando] = useState(true);
-  const [showArchived, setShowArchived] = useState(false);
-  const [showCancelados, setShowCancelados] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [proyectoDetalleId, setProyectoDetalleId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [showAllLogs, setShowAllLogs] = useState(false);
-  const [modalKpi, setModalKpi] = useState(null);
 
   const rol = profile?.rol;
-  const hasExecutiveActions = isBoardManager(rol);
-  const showPropuestasHero = canAccessPropuestas(rol);
+  const showDisenoCard = canAccessPropuestas(rol);
 
   const fetchLogs = useCallback(async () => {
     try {
@@ -77,36 +74,49 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     }
   }, []);
 
-  const refreshProyectos = useCallback(async () => {
+  const refreshCounts = useCallback(async () => {
     try {
-      const { data: proys } = await supabase.from('proyectos').select('*');
-      if (proys) setProyectos(proys.map((p) => ({ ...p, dias: calcDays(p) })));
-    } catch (err) {
-      console.warn('Error refrescando proyectos:', err);
-    }
-  }, []);
+      const [levRes, offlineLevs, propRes, pendRes, proyRes] = await Promise.all([
+        supabase
+          .from('levantamientos')
+          .select('id, estado')
+          .neq('estado', 'archivado'),
+        listOfflineLevantamientos().catch(() => []),
+        showDisenoCard
+          ? supabase
+              .from('propuestas_diseno')
+              .select('id')
+              .not('estado', 'in', '("convertido_proyecto","rechazado_cliente")')
+          : Promise.resolve({ data: [], error: null }),
+        userId
+          ? supabase
+              .from('pendientes')
+              .select('id')
+              .eq('user_id', userId)
+              .eq('completado', false)
+          : Promise.resolve({ data: [], error: null }),
+        supabase.from('proyectos').select('id, estado')
+      ]);
 
-  const refreshPropuestasStats = useCallback(async () => {
-    if (!showPropuestasHero) return;
-    try {
-      const { data, error } = await supabase
-        .from('propuestas_diseno')
-        .select('id, estado')
-        .not('estado', 'in', '("convertido_proyecto","rechazado_cliente")');
+      const activeJobs = (proyRes.data || []).filter((p) => !isClosedOrInactiveProject(p.estado)).length;
+      const levCount = (levRes.error ? 0 : (levRes.data || []).length) + (offlineLevs?.length || 0);
+      const disenoCount = propRes.error ? 0 : (propRes.data || []).length;
+      const pendCount = pendRes.error ? 0 : (pendRes.data || []).length;
 
-      if (!error && data) {
-        setPropuestasStats({
-          activas: data.length,
-          enRevision: data.filter((p) => p.estado === 'en_revision').length
-        });
-      }
+      setCounts({
+        levantamientos: levCount,
+        diseno: disenoCount,
+        pendientes: pendCount,
+        trabajos: activeJobs
+      });
     } catch (err) {
-      console.warn('Error cargando resumen de propuestas:', err);
+      console.warn('Error actualizando contadores:', err);
     }
-  }, [showPropuestasHero]);
+  }, [showDisenoCard, userId]);
 
   useEffect(() => {
     let isMounted = true;
+
     async function fetchData() {
       try {
         const { data: colsData } = await supabase
@@ -114,7 +124,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
           .select('nombre')
           .order('orden', { ascending: true });
         if (colsData && isMounted) setEstados(colsData.map((c) => c.nombre));
-        await Promise.all([refreshProyectos(), fetchLogs(), refreshPropuestasStats()]);
+        await Promise.all([refreshCounts(), fetchLogs()]);
       } finally {
         if (isMounted) setCargando(false);
       }
@@ -123,20 +133,27 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
 
     const handleLocalChange = () => {
       if (isMounted) {
-        refreshProyectos();
+        refreshCounts();
         fetchLogs();
-        refreshPropuestasStats();
       }
     };
     window.addEventListener('globals:proyectos-changed', handleLocalChange);
+    window.addEventListener('globals:pendientes-changed', handleLocalChange);
+    window.addEventListener('globals:levantamientos-synced', handleLocalChange);
 
     const channel = supabase
-      .channel(`exec_dashboard_${Date.now()}`)
+      .channel(`home_dashboard_${Date.now()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, () => {
-        if (isMounted) refreshProyectos();
+        if (isMounted) refreshCounts();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'propuestas_diseno' }, () => {
-        if (isMounted) refreshPropuestasStats();
+        if (isMounted) refreshCounts();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => {
+        if (isMounted) refreshCounts();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pendientes' }, () => {
+        if (isMounted) refreshCounts();
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_logs' }, (payload) => {
         if (isValidActivityLog(payload.new) && isMounted) {
@@ -148,9 +165,11 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     return () => {
       isMounted = false;
       window.removeEventListener('globals:proyectos-changed', handleLocalChange);
+      window.removeEventListener('globals:pendientes-changed', handleLocalChange);
+      window.removeEventListener('globals:levantamientos-synced', handleLocalChange);
       supabase.removeChannel(channel);
     };
-  }, [fetchLogs, refreshProyectos, refreshPropuestasStats]);
+  }, [fetchLogs, refreshCounts]);
 
   if (cargando) {
     return (
@@ -160,71 +179,40 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     );
   }
 
-  const archivedProyectos = proyectos
-    .filter((p) => p.estado === 'Archivado')
-    .sort((a, b) => (b.dias || 0) - (a.dias || 0));
-
-  const baseProyectos = proyectos.filter((p) => {
-    if (p.estado?.includes('Cancelado')) return false;
-    if (p.estado === 'Archivado') return false;
-    return true;
-  });
-
-  const byState = (fn) =>
-    baseProyectos
-      .filter((p) => fn((p.estado || '').toLowerCase().trim()))
-      .sort((a, b) => (b.dias || 0) - (a.dias || 0));
-
   const cards = [
     {
       key: 'levantamiento',
       title: 'Levantamiento',
-      fullTitle: 'Levantamiento Técnico',
+      count: counts.levantamientos,
       cls: styles.cardLevantamiento,
       icon: ClipboardList,
-      data: byState((e) => e.includes('levantamiento') || e.includes('conversaci') || e.includes('presupuesto'))
+      path: '/levantamientos'
     },
-    {
+    showDisenoCard && {
       key: 'diseno',
       title: 'Diseño',
-      fullTitle: 'Diseño y Aprobación',
+      count: counts.diseno,
       cls: styles.cardDiseno,
       icon: Palette,
-      data: byState((e) => e.includes('diseño') || e.includes('diseno'))
+      path: '/propuestas'
     },
     {
-      key: 'logistica',
-      title: 'Logística',
-      fullTitle: 'Logística y Materiales',
-      cls: styles.cardLogistica,
-      icon: Package,
-      data: byState((e) => e.includes('logística') || e.includes('logistica') || e.includes('compras'))
+      key: 'pendientes',
+      title: 'Pendientes',
+      count: counts.pendientes,
+      cls: styles.cardPendientes,
+      icon: ListChecks,
+      path: '/pendientes'
     },
     {
-      key: 'fabricacion',
-      title: 'Fabricación',
-      fullTitle: 'En Fabricación',
-      cls: styles.cardFabricacion,
-      icon: Wrench,
-      data: byState((e) => e.includes('fabricaci') || e.includes('fabricacion') || e.includes('taller'))
-    },
-    {
-      key: 'instalacion',
-      title: 'Instalación',
-      fullTitle: 'Instalación y Montaje',
-      cls: styles.cardInstalacion,
-      icon: Truck,
-      data: byState((e) => e.includes('instalaci') || e.includes('instalacion') || e.includes('montaje'))
-    },
-    {
-      key: 'entregado',
-      title: 'Entregados',
-      fullTitle: 'Entregado y Cerrado',
-      cls: styles.cardEntregado,
-      icon: CheckCircle,
-      data: byState((e) => e.includes('entregado') || e.includes('pagado y cerrado') || e === 'cerrado')
+      key: 'trabajos',
+      title: 'Trabajos',
+      count: counts.trabajos,
+      cls: styles.cardTrabajos,
+      icon: Briefcase,
+      path: '/trabajos'
     }
-  ];
+  ].filter(Boolean);
 
   const visibleLogs = showAllLogs ? auditLogs : auditLogs.slice(0, 6);
 
@@ -237,66 +225,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
           <div className={styles.searchWrap}>
             <GlobalSearch onResultClick={(id) => setProyectoDetalleId(id)} />
           </div>
-
-          {hasExecutiveActions && (
-            <>
-              <div className={styles.desktopToolbarActions}>
-                <button
-                  type="button"
-                  className={styles.btnTool}
-                  onClick={() => setModalKpi({ title: 'Proyectos Archivados', data: archivedProyectos })}
-                >
-                  <Archive size={15} />
-                  <span>Archivados{archivedProyectos.length > 0 ? ` (${archivedProyectos.length})` : ''}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.btnTool} ${styles.danger}`}
-                  onClick={() => setShowCancelados(true)}
-                >
-                  <Trash2 size={15} />
-                  <span>Cancelados</span>
-                </button>
-              </div>
-
-              <div className={styles.mobileToolbarActions}>
-                <button
-                  type="button"
-                  className={styles.btnMobileMenu}
-                  onClick={() => setIsMobileMenuOpen((v) => !v)}
-                  aria-label="Opciones"
-                >
-                  <MoreVertical size={18} />
-                </button>
-
-                {isMobileMenuOpen && (
-                  <div className={styles.mobileToolbarDropdown}>
-                    <button type="button" onClick={() => { setModalKpi({ title: 'Proyectos Archivados', data: archivedProyectos }); setIsMobileMenuOpen(false); }}>
-                      <Archive size={15} />
-                      <span>Ver archivados{archivedProyectos.length > 0 ? ` (${archivedProyectos.length})` : ''}</span>
-                    </button>
-                    <button
-                      type="button"
-                      style={{ color: 'var(--danger)' }}
-                      onClick={() => { setShowCancelados(true); setIsMobileMenuOpen(false); }}
-                    >
-                      <Trash2 size={15} />
-                      <span>Ver cancelados</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
         </div>
-
-        {showPropuestasHero && (
-          <PropuestasHeroCard
-            activas={propuestasStats.activas}
-            enRevision={propuestasStats.enRevision}
-            onClick={() => navigate('/propuestas')}
-          />
-        )}
 
         <section className={styles.kpiGrid}>
           {cards.map((c) => {
@@ -306,14 +235,14 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
                 type="button"
                 key={c.key}
                 className={`${styles.kpiCard} ${c.cls}`}
-                onClick={() => setModalKpi({ title: c.fullTitle, data: c.data })}
+                onClick={() => navigate(c.path)}
               >
                 <div className={styles.kpiHeader}>
                   <h3>{c.title}</h3>
                 </div>
                 <div className={styles.kpiBottom}>
-                  <span className={styles.kpiValue}>{c.data.length}</span>
-                  <Icon size={24} strokeWidth={1.75} className={styles.kpiIcon} />
+                  <span className={styles.kpiValue}>{c.count}</span>
+                  <Icon size={26} strokeWidth={1.75} className={styles.kpiIcon} />
                 </div>
               </button>
             );
@@ -378,63 +307,14 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
         </section>
       </main>
 
-      {modalKpi && (
-        <div className={styles.modalOverlay} onClick={() => setModalKpi(null)}>
-          <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h3>{modalKpi.title} ({modalKpi.data.length})</h3>
-              <button type="button" onClick={() => setModalKpi(null)} aria-label="Cerrar">
-                <X size={20} />
-              </button>
-            </div>
-            <div className={styles.modalBody}>
-              {modalKpi.data.length === 0 ? (
-                <p className={styles.emptyText}>No hay proyectos en esta vista.</p>
-              ) : (
-                modalKpi.data.map((p) => (
-                  <div
-                    key={p.id}
-                    className={styles.modalRow}
-                    onClick={() => {
-                      setModalKpi(null);
-                      setProyectoDetalleId(p.id);
-                    }}
-                  >
-                    <div className={styles.modalRowMain}>
-                      <strong>{p.titulo}</strong>
-                      <span>{p.cliente_empresa || p.cliente_nombre || 'Sin cliente'}</span>
-                    </div>
-                    <span className={`${styles.daysTag} ${(p.dias || 0) > 3 ? styles.late : ''}`}>
-                      {p.dias === 0 ? 'Hoy' : `${p.dias}d`}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showCancelados && <CanceladosModal onClose={() => setShowCancelados(false)} session={session} />}
-
       {proyectoDetalleId && (
         <ProjectDetailModal
           proyectoId={proyectoDetalleId}
           estados={estados}
           session={session}
           onClose={() => setProyectoDetalleId(null)}
-          onProjectUpdated={(updatedProject) => {
-            setProyectos((prev) =>
-              prev.map((p) =>
-                p.id === updatedProject.id
-                  ? { ...p, ...updatedProject, dias: calcDays({ ...p, ...updatedProject }) }
-                  : p
-              )
-            );
-          }}
-          onProjectDeleted={(id) => {
-            setProyectos((prev) => prev.filter((p) => p.id !== id));
-          }}
+          onProjectUpdated={() => refreshCounts()}
+          onProjectDeleted={() => refreshCounts()}
         />
       )}
     </div>

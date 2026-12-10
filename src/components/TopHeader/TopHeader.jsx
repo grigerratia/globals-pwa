@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   BarChart2,
-  Activity,
+  LayoutGrid,
   Calculator,
   QrCode,
   LogOut,
@@ -10,8 +10,9 @@ import {
   X,
   Kanban,
   Shield,
-  Palette,
-  ClipboardList
+  ClipboardList,
+  ListChecks,
+  Briefcase
 } from 'lucide-react';
 import BellNotifications from '../KanbanBoard/BellNotifications';
 import { useAuth } from '../../context/AuthContext';
@@ -20,7 +21,6 @@ import {
   ROLES,
   getRoleLabel,
   canAccessDashboard,
-  canAccessPropuestas,
   canAccessAdminRRHH,
   canAccessCotizador,
   canAccessWhatsAppAdmin
@@ -45,7 +45,11 @@ export default function TopHeader({ session: sessionProp, currentView }) {
 
   const activeView =
     currentView ||
-    (location.pathname.startsWith('/propuestas')
+    (location.pathname.startsWith('/trabajos')
+      ? 'trabajos'
+      : location.pathname.startsWith('/pendientes')
+      ? 'pendientes'
+      : location.pathname.startsWith('/propuestas')
       ? 'propuestas'
       : location.pathname.startsWith('/levantamientos')
       ? 'levantamientos'
@@ -62,14 +66,11 @@ export default function TopHeader({ session: sessionProp, currentView }) {
       : 'operaciones');
 
   const showDashboard = canAccessDashboard(rol);
-  const showPropuestas = canAccessPropuestas(rol);
   const showAdmin = canAccessAdminRRHH(rol);
   const showCotizador = canAccessCotizador(rol);
   const showWhatsApp = canAccessWhatsAppAdmin(rol);
-  const showOperaciones = rol !== ROLES.ADMIN_RRHH || rol === ROLES.MASTER;
-  const showLevantamientos = rol !== ROLES.PENDIENTE;
+  const isActiveUser = rol !== ROLES.PENDIENTE;
 
-  // Monitoreo discreto del estado de WhatsApp para Dirección / Comercial / Operaciones
   useEffect(() => {
     if (!showWhatsApp || !session?.user?.id) return;
     let active = true;
@@ -97,10 +98,10 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   };
 
   const navItems = [
-    showOperaciones && { key: 'operaciones', path: '/operaciones', label: 'Operaciones', icon: Activity },
-    showPropuestas && { key: 'propuestas', path: '/propuestas', label: 'Propuestas', icon: Palette },
-    showLevantamientos && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
-    { key: 'tablero', path: '/tablero', label: 'Tablero', icon: Kanban },
+    isActiveUser && { key: 'operaciones', path: '/operaciones', label: 'Inicio', icon: LayoutGrid },
+    isActiveUser && { key: 'trabajos', path: '/trabajos', label: 'Trabajos', icon: Briefcase },
+    isActiveUser && { key: 'pendientes', path: '/pendientes', label: 'Pendientes', icon: ListChecks },
+    isActiveUser && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
     showDashboard && { key: 'dashboard', path: '/dashboard', label: 'Métricas', icon: BarChart2 },
     showCotizador && { key: 'cotizador', path: '/cotizador', label: 'Cotizador', icon: Calculator },
     showAdmin && { key: 'admin', path: '/admin', label: 'Equipo', icon: Shield }
@@ -110,7 +111,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
     <>
       <header className={styles.topHeader}>
         <div className={styles.leftGroup}>
-          <button type="button" className={styles.logoBtn} onClick={() => goTo('/')} title="Inicio">
+          <button type="button" className={styles.logoBtn} onClick={() => goTo('/operaciones')} title="Inicio">
             <img src={logo} alt="Global's" />
           </button>
           <span className={styles.dividerVert} />
@@ -188,6 +189,18 @@ export default function TopHeader({ session: sessionProp, currentView }) {
                 </button>
               );
             })}
+
+            {isActiveUser && (
+              <button
+                type="button"
+                className={`${styles.mobileMenuItem} ${activeView === 'tablero' ? styles.activeMobile : ''}`}
+                style={{ opacity: 0.72 }}
+                onClick={() => goTo('/tablero')}
+              >
+                <Kanban size={18} strokeWidth={1.5} />
+                <span>Tablero clásico</span>
+              </button>
+            )}
 
             {showWhatsApp && (
               <button

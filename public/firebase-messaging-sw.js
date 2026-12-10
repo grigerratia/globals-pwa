@@ -21,8 +21,8 @@ messaging.onBackgroundMessage(function(payload) {
     const notificationTitle = payload.data?.title || 'Globals PWA';
     const notificationOptions = {
       body: payload.data?.body || 'Nueva notificación',
-      icon: 'https://globals-pwa.vercel.app/vite.svg',
-      badge: 'https://globals-pwa.vercel.app/vite.svg',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
       data: payload.data
     };
     self.registration.showNotification(notificationTitle, notificationOptions);

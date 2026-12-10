@@ -12,6 +12,8 @@ import ExecutiveDashboard from './components/ExecutiveDashboard/ExecutiveDashboa
 import AdminRRHHDashboard from './components/AdminRRHHDashboard/AdminRRHHDashboard';
 import PropuestasStudio from './components/Propuestas/PropuestasStudio';
 import LevantamientosHub from './components/Levantamientos/LevantamientosHub';
+import PendientesView from './components/Pendientes/PendientesView';
+import TrabajosView from './components/Trabajos/TrabajosView';
 import WhatsAppAdmin from './components/WhatsAppAdmin';
 import Cotizador from './components/Cotizador/Cotizador';
 import Dashboard from './components/Dashboard/Dashboard';
@@ -120,6 +122,24 @@ export default function App() {
           element={
             <ProtectedRoute>
               <LevantamientosHub />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/pendientes"
+          element={
+            <ProtectedRoute>
+              <PendientesView />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/trabajos"
+          element={
+            <ProtectedRoute>
+              <TrabajosView />
             </ProtectedRoute>
           }
         />
