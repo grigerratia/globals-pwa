@@ -268,6 +268,7 @@ export default function PendientesView() {
   };
 
   const startEdit = (task) => {
+    if (!task || task.user_id !== userId) return;
     setConfirmDeleteId(null);
     setEditingId(task.id);
     setEditTitle(task.titulo || '');
@@ -845,37 +846,37 @@ export default function PendientesView() {
                     <span className={styles.deadline}>{deadlineLabel}</span>
                   )}
 
-                  <div className={styles.actions}>
-                    {isConfirmingDel ? (
-                      <div className={styles.confirmRow}>
-                        <button
-                          type="button"
-                          className={styles.confirmYes}
-                          onClick={() => handleDelete(task)}
-                        >
-                          Eliminar
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          onClick={() => setConfirmDeleteId(null)}
-                          aria-label="Cancelar"
-                        >
-                          <X size={15} />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          onClick={() => startEdit(task)}
-                          aria-label="Editar"
-                          title="Editar"
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        {isCreator && (
+                  {isCreator && (
+                    <div className={styles.actions}>
+                      {isConfirmingDel ? (
+                        <div className={styles.confirmRow}>
+                          <button
+                            type="button"
+                            className={styles.confirmYes}
+                            onClick={() => handleDelete(task)}
+                          >
+                            Eliminar
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            onClick={() => setConfirmDeleteId(null)}
+                            aria-label="Cancelar"
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            onClick={() => startEdit(task)}
+                            aria-label="Editar"
+                            title="Editar"
+                          >
+                            <Pencil size={15} />
+                          </button>
                           <button
                             type="button"
                             className={`${styles.iconBtn} ${styles.danger}`}
@@ -885,10 +886,10 @@ export default function PendientesView() {
                           >
                             <Trash2 size={15} />
                           </button>
-                        )}
-                      </>
-                    )}
-                  </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
