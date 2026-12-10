@@ -148,9 +148,7 @@
 }
 
 .activitySection {
-  margin-top: 0.35rem;
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 1.15rem;
+  margin-top: 1.5rem;
 }
 
 .sectionHeader {
@@ -158,15 +156,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.75rem;
 
   h2 {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--ink-secondary);
+    letter-spacing: 0.07em;
+    color: var(--ink-muted);
     display: flex;
     align-items: center;
     gap: 0.45rem;
@@ -194,22 +192,25 @@
 .activityList {
   display: flex;
   flex-direction: column;
+  gap: 0.4rem;
 }
 
 .activityItem {
-  padding: 0.82rem 0.45rem;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: var(--bg-surface);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  transition: background 0.12s ease;
-
-  &:last-child { border-bottom: none; }
+  transition: box-shadow 0.14s ease, transform 0.14s ease;
 
   &.clickable {
     cursor: pointer;
-    &:hover { background: var(--gold-soft); }
+    &:hover {
+      box-shadow: 0 4px 14px rgba(76, 86, 100, 0.06);
+      transform: translateY(-1px);
+    }
   }
 }
 

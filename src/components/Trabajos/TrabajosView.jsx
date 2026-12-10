@@ -31,14 +31,6 @@ const DEFAULT_ESTADOS = [
   'Entregado y Cerrado'
 ];
 
-const SLA_LIMITS = {
-  'levantamiento técnico': 2,
-  'diseño y aprobación': 2,
-  'logística y materiales': 2,
-  'en fabricación': 4,
-  'instalación y montaje': 2
-};
-
 function calcDays(p) {
   const ref = p?.fecha_ultima_actualizacion || p?.fecha_creacion;
   if (!ref) return 0;
@@ -62,20 +54,8 @@ function getShortPhaseLabel(estado) {
   if (e.includes('logíst') || e.includes('logist') || e.includes('material') || e.includes('compra')) return 'Logística';
   if (e.includes('fabricac') || e.includes('taller')) return 'Fabricación';
   if (e.includes('instalac') || e.includes('montaje')) return 'Instalación';
-  if (e.includes('entregado') || e.includes('cerrado')) return 'Entregados';
+  if (e.includes('entregado') || e.includes('cerrado')) return 'Entregado';
   return estado;
-}
-
-function getPhaseAccentClass(estado) {
-  const e = String(estado || '').toLowerCase();
-  if (e === 'archivado') return styles.phaseArchived;
-  if (e.includes('levantamiento') || e.includes('conversaci') || e.includes('presupuesto')) return styles.phaseLev;
-  if (e.includes('diseñ') || e.includes('disen')) return styles.phaseDis;
-  if (e.includes('logíst') || e.includes('logist') || e.includes('material') || e.includes('compra')) return styles.phaseLog;
-  if (e.includes('fabricac') || e.includes('taller')) return styles.phaseFab;
-  if (e.includes('instalac') || e.includes('montaje')) return styles.phaseInst;
-  if (e.includes('entregado') || e.includes('cerrado')) return styles.phaseDone;
-  return styles.phaseDefault;
 }
 
 function getDeliveryStatus(fechaEntrega, estado) {
@@ -93,14 +73,6 @@ function getDeliveryStatus(fechaEntrega, estado) {
   return { label: formatDateVE(fechaEntrega), tone: 'normal' };
 }
 
-function isStalledProject(p) {
-  if (!p?.estado || isClosedState(p.estado) || p.estado === 'Archivado' || isCanceledState(p.estado)) return false;
-  const e = p.estado.toLowerCase().trim();
-  if (e.includes('pausa') || e.includes('espera')) return false;
-  const limit = SLA_LIMITS[e] ?? 3;
-  return (p.dias || 0) > limit;
-}
-
 export default function TrabajosView() {
   const { session, profile } = useAuth();
   const navigate = useNavigate();
@@ -113,7 +85,7 @@ export default function TrabajosView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [activePhase, setActivePhase] = useState('activos');
+  const [scope, setScope] = useState('activos');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('recientes');
 
@@ -251,54 +223,114 @@ export default function TrabajosView() {
     [proyectos]
   );
 
-  const phaseTabs = useMemo(() => {
-    const activeCount = nonCanceled.filter((p) => p.estado !== 'Archivado' && !isClosedState(p.estado)).length;
-    const archivedCount = nonCanceled.filter((p) => p.estado === 'Archivado').length;
-
-    const tabs = [{ key: 'activos', label: 'Activos', count: activeCount }];
-
-    for (const est of estados) {
-      if (isCanceledState(est) || est === 'Archivado') continue;
-      const count = nonCanceled.filter((p) => p.estado === est).length;
-      tabs.push({ key: est, label: getShortPhaseLabel(est), count });
+  const scopeCounts = useMemo(() => {
+    let activos = 0;
+    let finalizados = 0;
+    let archivados = 0;
+    for (const p of nonCanceled) {
+      if (p.estado === 'Archivado') archivados++;
+      else if (isClosedState(p.estado)) finalizados++;
+      else activos++;
     }
+    return { activos, finalizados, archivados };
+  }, [nonCanceled]);
 
-    if (archivedCount > 0 || canManage) {
-      tabs.push({ key: 'Archivado', label: 'Archivados', count: archivedCount });
-    }
-    return tabs;
-  }, [nonCanceled, estados, canManage]);
+  const sortItems = useCallback(
+    (list) =>
+      [...list].sort((a, b) => {
+        if (sortBy === 'entrega') {
+          if (a.fecha_entrega && b.fecha_entrega) {
+            return new Date(a.fecha_entrega) - new Date(b.fecha_entrega);
+          }
+          if (a.fecha_entrega) return -1;
+          if (b.fecha_entrega) return 1;
+        }
+        if (sortBy === 'empresa') {
+          return String(a.cliente_empresa || a.titulo || '').localeCompare(
+            String(b.cliente_empresa || b.titulo || ''),
+            'es'
+          );
+        }
+        if (sortBy === 'az') {
+          return String(a.titulo || '').localeCompare(String(b.titulo || ''), 'es');
+        }
+        if (sortBy === 'antiguos') {
+          return (b.dias || 0) - (a.dias || 0);
+        }
+        return (
+          new Date(b.fecha_ultima_actualizacion || b.fecha_creacion || 0) -
+          new Date(a.fecha_ultima_actualizacion || a.fecha_creacion || 0)
+        );
+      }),
+    [sortBy]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim();
     const list = nonCanceled.filter((p) => {
-      if (activePhase === 'activos') {
-        if (p.estado === 'Archivado' || isClosedState(p.estado)) return false;
-      } else if (p.estado !== activePhase) {
-        return false;
-      }
+      if (scope === 'activos' && (p.estado === 'Archivado' || isClosedState(p.estado))) return false;
+      if (scope === 'finalizados' && !isClosedState(p.estado)) return false;
+      if (scope === 'archivados' && p.estado !== 'Archivado') return false;
       if (!q) return true;
       return matchesFuzzy(extractSearchableText(p), q);
     });
+    return sortItems(list);
+  }, [nonCanceled, scope, search, sortItems]);
 
-    return [...list].sort((a, b) => {
-      if (sortBy === 'entrega') {
-        if (a.fecha_entrega && b.fecha_entrega) {
-          return new Date(a.fecha_entrega) - new Date(b.fecha_entrega);
-        }
-        if (a.fecha_entrega) return -1;
-        if (b.fecha_entrega) return 1;
-        return (b.dias || 0) - (a.dias || 0);
-      }
-      if (sortBy === 'dias') {
-        return (b.dias || 0) - (a.dias || 0);
-      }
-      return (
-        new Date(b.fecha_ultima_actualizacion || b.fecha_creacion || 0) -
-        new Date(a.fecha_ultima_actualizacion || a.fecha_creacion || 0)
-      );
-    });
-  }, [nonCanceled, activePhase, search, sortBy]);
+  const sections = useMemo(() => {
+    if (scope !== 'activos' || search.trim() || sortBy === 'az' || sortBy === 'empresa') {
+      return [{ key: 'all', title: null, items: filtered }];
+    }
+
+    const withDate = filtered
+      .filter((p) => Boolean(p.fecha_entrega))
+      .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
+    const withoutDate = filtered.filter((p) => !p.fecha_entrega);
+
+    if (withDate.length === 0 || withoutDate.length === 0) {
+      return [{ key: 'all', title: null, items: filtered }];
+    }
+
+    return [
+      { key: 'dated', title: 'Con fecha de entrega', items: withDate },
+      { key: 'ongoing', title: 'En progreso', items: withoutDate }
+    ];
+  }, [filtered, scope, search, sortBy]);
+
+  const renderRow = (p) => {
+    const delivery = getDeliveryStatus(p.fecha_entrega, p.estado);
+    const client = [p.cliente_empresa, p.cliente_nombre].filter(Boolean).join(' · ');
+    const encargados = Array.isArray(p.encargados)
+      ? p.encargados.map((e) => e?.nombre).filter(Boolean).slice(0, 2).join(', ')
+      : '';
+
+    return (
+      <li key={p.id} className={styles.row} onClick={() => setSelectedId(p.id)}>
+        <div className={styles.rowMain}>
+          <h3 className={styles.rowTitle}>{p.titulo}</h3>
+          <div className={styles.rowMeta}>
+            {client && <span>{client}</span>}
+            {p.estado && scope === 'activos' && (
+              <span className={styles.phaseText}>{getShortPhaseLabel(p.estado)}</span>
+            )}
+            {encargados && <span className={styles.ownerText}>{encargados}</span>}
+          </div>
+        </div>
+
+        <div className={styles.rowRight}>
+          {delivery && (
+            <span className={`${styles.delivery} ${styles[delivery.tone]}`}>
+              {delivery.label}
+            </span>
+          )}
+          <span className={styles.days}>
+            {p.dias === 0 ? 'Hoy' : `${p.dias}d`}
+          </span>
+          <ChevronRight size={16} className={styles.chevron} />
+        </div>
+      </li>
+    );
+  };
 
   return (
     <div className={styles.page}>
@@ -306,7 +338,34 @@ export default function TrabajosView() {
 
       <main className={styles.main}>
         <header className={styles.header}>
-          <h1>Trabajos</h1>
+          <div className={styles.titleBlock}>
+            <h1>Trabajos</h1>
+            <nav className={styles.scopeTabs} aria-label="Vista de trabajos">
+              <button
+                type="button"
+                className={`${styles.scopeTab} ${scope === 'activos' ? styles.activeTab : ''}`}
+                onClick={() => setScope('activos')}
+              >
+                En curso <span>{scopeCounts.activos}</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.scopeTab} ${scope === 'finalizados' ? styles.activeTab : ''}`}
+                onClick={() => setScope('finalizados')}
+              >
+                Finalizados <span>{scopeCounts.finalizados}</span>
+              </button>
+              {(scopeCounts.archivados > 0 || canManage) && (
+                <button
+                  type="button"
+                  className={`${styles.scopeTab} ${scope === 'archivados' ? styles.activeTab : ''}`}
+                  onClick={() => setScope('archivados')}
+                >
+                  Archivados <span>{scopeCounts.archivados}</span>
+                </button>
+              )}
+            </nav>
+          </div>
 
           <div className={styles.headerActions}>
             <button
@@ -348,7 +407,7 @@ export default function TrabajosView() {
             <Search size={16} className={styles.searchIcon} />
             <input
               type="text"
-              placeholder="Buscar trabajo, cliente o fase..."
+              placeholder="Buscar trabajo, empresa o contacto..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -369,23 +428,12 @@ export default function TrabajosView() {
             <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Ordenar">
               <option value="recientes">Recientes</option>
               <option value="entrega">Fecha de entrega</option>
-              <option value="dias">Más días en fase</option>
+              <option value="empresa">Por empresa</option>
+              <option value="az">Nombre A–Z</option>
+              <option value="antiguos">Más antiguos</option>
             </select>
           </label>
         </div>
-
-        <nav className={styles.phaseTabs} aria-label="Filtrar por fase">
-          {phaseTabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              className={`${styles.phaseTab} ${activePhase === t.key ? styles.activeTab : ''}`}
-              onClick={() => setActivePhase(t.key)}
-            >
-              {t.label} <span>{t.count}</span>
-            </button>
-          ))}
-        </nav>
 
         {error && <p className={styles.errorMsg}>{error}</p>}
 
@@ -398,47 +446,20 @@ export default function TrabajosView() {
             {search.trim() ? 'Sin resultados para esta búsqueda.' : 'No hay trabajos en esta vista.'}
           </p>
         ) : (
-          <ul className={styles.list}>
-            {filtered.map((p) => {
-              const delivery = getDeliveryStatus(p.fecha_entrega, p.estado);
-              const stalled = isStalledProject(p);
-              const client = [p.cliente_empresa, p.cliente_nombre].filter(Boolean).join(' · ');
-              const encargados = Array.isArray(p.encargados)
-                ? p.encargados.map((e) => e?.nombre).filter(Boolean).slice(0, 2).join(', ')
-                : '';
-
-              return (
-                <li
-                  key={p.id}
-                  className={`${styles.row} ${getPhaseAccentClass(p.estado)}`}
-                  onClick={() => setSelectedId(p.id)}
-                >
-                  <div className={styles.rowMain}>
-                    <h3 className={styles.rowTitle}>{p.titulo}</h3>
-                    <div className={styles.rowMeta}>
-                      {client && <span>{client}</span>}
-                      {activePhase === 'activos' && p.estado && (
-                        <span className={styles.phaseText}>{getShortPhaseLabel(p.estado)}</span>
-                      )}
-                      {encargados && <span className={styles.ownerText}>{encargados}</span>}
-                    </div>
-                  </div>
-
-                  <div className={styles.rowRight}>
-                    {delivery && (
-                      <span className={`${styles.delivery} ${styles[delivery.tone]}`}>
-                        {delivery.label}
-                      </span>
-                    )}
-                    <span className={`${styles.days} ${stalled ? styles.stalled : ''}`}>
-                      {p.dias === 0 ? 'Hoy' : `${p.dias}d`}
-                    </span>
-                    <ChevronRight size={16} className={styles.chevron} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className={styles.sections}>
+            {sections.map((sec) => (
+              <section key={sec.key} className={styles.group}>
+                {sec.title && (
+                  <h2 className={styles.groupTitle}>
+                    {sec.title} <span>{sec.items.length}</span>
+                  </h2>
+                )}
+                <ul className={styles.list}>
+                  {sec.items.map(renderRow)}
+                </ul>
+              </section>
+            ))}
+          </div>
         )}
       </main>
 
@@ -455,11 +476,7 @@ export default function TrabajosView() {
 
       {showAddModal && (
         <AddProjectModal
-          columnaEstado={
-            activePhase !== 'activos' && activePhase !== 'Archivado'
-              ? activePhase
-              : estados[0] || 'Levantamiento Técnico'
-          }
+          columnaEstado={estados[0] || 'Levantamiento Técnico'}
           onClose={() => setShowAddModal(false)}
           onAdd={handleAddProject}
         />
