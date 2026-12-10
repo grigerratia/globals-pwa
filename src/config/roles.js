@@ -96,7 +96,7 @@ export const canAccessWhatsAppAdmin = (rol) =>
   [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
 export const canManageWhatsAppConnection = (rol) =>
-  [ROLES.MASTER, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
+  [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
 export const canUseDinamo = (rol) => isBoardManager(rol) || rol === ROLES.ADMIN_RRHH;
 

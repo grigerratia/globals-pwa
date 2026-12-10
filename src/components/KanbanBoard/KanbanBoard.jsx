@@ -97,6 +97,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   const boardRef = useRef(null);
   const dragInfo = useRef({ isDragging: false, startX: 0, scrollLeft: 0 });
   const columnasRef = useRef(columnas);
+  const mutatingRef = useRef(false);
   useEffect(() => { columnasRef.current = columnas; }, [columnas]);
 
   const handleMouseDown = (e) => {
@@ -105,17 +106,14 @@ export default function KanbanBoard({ session: sessionProp }) {
     dragInfo.current.startX = e.pageX - boardRef.current.offsetLeft;
     dragInfo.current.scrollLeft = boardRef.current.scrollLeft;
     boardRef.current.classList.add(styles.isDraggingBoard);
-    document.body.style.userSelect = 'none';
   };
   const handleMouseLeave = () => {
     dragInfo.current.isDragging = false;
     if (boardRef.current) boardRef.current.classList.remove(styles.isDraggingBoard);
-    document.body.style.userSelect = '';
   };
   const handleMouseUp = () => {
     dragInfo.current.isDragging = false;
     if (boardRef.current) boardRef.current.classList.remove(styles.isDraggingBoard);
-    document.body.style.userSelect = '';
   };
   const handleMouseMove = (e) => {
     if (!dragInfo.current.isDragging) return;
@@ -177,19 +175,20 @@ export default function KanbanBoard({ session: sessionProp }) {
 
   useEffect(() => {
     let ignore = false;
-    fetchData(ignore);
+    const initTimer = setTimeout(() => { if (!ignore) fetchData(false); }, 0);
 
     const handleLocalChange = () => { if (!ignore) fetchData(false); };
     window.addEventListener('globals:proyectos-changed', handleLocalChange);
 
     const channel = supabase
       .channel(`kanban-realtime-${Date.now()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, () => { if (!ignore) fetchData(false); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'columnas' }, () => { if (!ignore) fetchData(false); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, () => { if (!ignore && !mutatingRef.current) fetchData(false); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'columnas' }, () => { if (!ignore && !mutatingRef.current) fetchData(false); })
       .subscribe();
 
     return () => {
       ignore = true;
+      clearTimeout(initTimer);
       window.removeEventListener('globals:proyectos-changed', handleLocalChange);
       supabase.removeChannel(channel);
     };
@@ -338,32 +337,71 @@ export default function KanbanBoard({ session: sessionProp }) {
     }
   };
 
+  const persistActiveColumnOrder = async (orderedList) => {
+    const activeNames = orderedList.filter(
+      (n) => n && n !== 'Archivado' && n !== 'Cancelado' && n !== 'Cancelado_Oculto'
+    );
+    const results = await Promise.all(
+      activeNames.map((nombreCol, idx) =>
+        supabase.from('columnas').update({ orden: idx + 1 }).eq('nombre', nombreCol)
+      )
+    );
+    return results.find((r) => r.error)?.error || null;
+  };
+
   const agregarColumnaSubmit = async (nombre, dias_defecto = 7) => {
-    if (!canManageBoard) {
-      showError('Solo Dirección o el equipo de Operaciones pueden agregar columnas.');
+    const cleanName = String(nombre || '').trim();
+    if (!cleanName) return;
+
+    const nombreLower = cleanName.toLowerCase();
+    if (['archivado', 'cancelado', 'cancelado_oculto'].includes(nombreLower)) {
+      showError(`"${cleanName}" es un nombre reservado del sistema.`);
       return;
     }
-    const nombreLower = nombre.toLowerCase().trim();
     if (estados.some((est) => est.toLowerCase().trim() === nombreLower)) {
-      showError(`Ya existe una columna con el nombre "${nombre}".`);
+      showError(`Ya existe una columna con el nombre "${cleanName}".`);
       return;
     }
 
-    const { error } = await supabase.from('columnas').insert([{ nombre, orden: estados.length, dias_defecto }]);
-    if (error) {
-      showError('Error al crear la columna: ' + error.message);
-    } else {
-      setEstados((prev) => [...prev, nombre]);
-      setColumnas((prev) => [...prev, { estadoOriginal: nombre, proyectos: [] }]);
+    const activeNames = estados.filter((e) => e !== 'Archivado');
+    const nextOrden = activeNames.length + 1;
+
+    mutatingRef.current = true;
+    setIsSaving(true);
+    try {
+      const { error } = await supabase
+        .from('columnas')
+        .insert([{ nombre: cleanName, orden: nextOrden, dias_defecto }]);
+
+      if (error) {
+        showError('Error al crear la columna: ' + error.message);
+        return;
+      }
+
+      const nextActive = [...activeNames, cleanName];
+      const nextEstados = estados.includes('Archivado') ? [...nextActive, 'Archivado'] : nextActive;
+
+      setEstados(nextEstados);
+      setColumnas((prev) => {
+        const archivedCol = prev.find((c) => c.estadoOriginal === 'Archivado');
+        const activeCols = prev.filter((c) => c.estadoOriginal !== 'Archivado');
+        const updated = [...activeCols, { estadoOriginal: cleanName, proyectos: [] }];
+        return archivedCol ? [...updated, archivedCol] : updated;
+      });
+
+      const orderErr = await persistActiveColumnOrder(nextActive);
+      if (orderErr) {
+        console.warn('[Kanban] Aviso normalizando orden de columnas:', orderErr.message);
+      }
+      logAudit(session, 'Creó columna del tablero', { columna: cleanName, orden: nextOrden });
+    } finally {
+      setIsSaving(false);
+      mutatingRef.current = false;
+      setIsAddColumnOpen(false);
     }
-    setIsAddColumnOpen(false);
   };
 
   const handleUpdateColumna = async (oldName, newName) => {
-    if (!canManageBoard) {
-      showError('Solo Dirección o el equipo de Operaciones pueden renombrar columnas.');
-      return;
-    }
     const cleanName = String(newName || '').trim();
     if (!cleanName || cleanName === oldName) return;
 
@@ -375,6 +413,7 @@ export default function KanbanBoard({ session: sessionProp }) {
       return;
     }
 
+    mutatingRef.current = true;
     setIsSaving(true);
     setEstados((prev) => prev.map((e) => (e === oldName ? cleanName : e)));
     setColumnas((prev) =>
@@ -389,75 +428,104 @@ export default function KanbanBoard({ session: sessionProp }) {
       )
     );
 
-    const { error: colErr } = await supabase
-      .from('columnas')
-      .update({ nombre: cleanName })
-      .eq('nombre', oldName);
+    try {
+      const { error: colErr } = await supabase
+        .from('columnas')
+        .update({ nombre: cleanName })
+        .eq('nombre', oldName);
 
-    if (colErr) {
+      if (colErr) {
+        showError('Error al renombrar columna: ' + colErr.message);
+        await fetchData(false);
+        return;
+      }
+
+      const { error: proyErr } = await supabase
+        .from('proyectos')
+        .update({ estado: cleanName })
+        .eq('estado', oldName);
+
+      if (proyErr) {
+        showError('Columna renombrada, pero falló actualizar sus proyectos: ' + proyErr.message);
+        await fetchData(false);
+        return;
+      }
+
+      logAudit(session, 'Renombró columna del tablero', { de: oldName, a: cleanName });
+    } finally {
       setIsSaving(false);
-      showError('Error al renombrar columna: ' + colErr.message);
-      fetchData();
-      return;
+      mutatingRef.current = false;
     }
-
-    const { error: proyErr } = await supabase
-      .from('proyectos')
-      .update({ estado: cleanName })
-      .eq('estado', oldName);
-
-    setIsSaving(false);
-    if (proyErr) {
-      showError('Columna renombrada, pero falló actualizar sus proyectos: ' + proyErr.message);
-      fetchData();
-      return;
-    }
-
-    logAudit(session, 'Renombró columna del tablero', { de: oldName, a: cleanName });
   };
 
   const handleDeleteColumna = async (nombre) => {
-    if (!canManageBoard) {
-      showError('Solo Dirección o el equipo de Operaciones pueden eliminar columnas.');
-      return;
-    }
+    if (nombre === 'Archivado') return;
+
+    const activeRemaining = estados.filter((e) => e !== nombre && e !== 'Archivado');
     const targetCol = columnasRef.current.find((c) => c.estadoOriginal === nombre);
-    if (targetCol && targetCol.proyectos.length > 0) {
-      showError('Mueve o archiva los proyectos de esta columna antes de eliminarla.');
+    const proyectosAMover = targetCol?.proyectos || [];
+
+    if (proyectosAMover.length > 0 && activeRemaining.length === 0) {
+      showError('Debe existir al menos una columna activa antes de eliminar esta.');
       return;
     }
 
+    mutatingRef.current = true;
     setIsSaving(true);
-    setEstados((prev) => prev.filter((e) => e !== nombre));
-    setColumnas((prev) => prev.filter((c) => c.estadoOriginal !== nombre));
+    try {
+      if (proyectosAMover.length > 0) {
+        const fallbackCol = activeRemaining[0];
+        const { error: moveErr } = await supabase
+          .from('proyectos')
+          .update({ estado: fallbackCol })
+          .eq('estado', nombre);
 
-    const { error } = await supabase.from('columnas').delete().eq('nombre', nombre);
-    setIsSaving(false);
+        if (moveErr) {
+          showError('No se pudieron reubicar los proyectos: ' + moveErr.message);
+          return;
+        }
 
-    if (error) {
-      showError('Error al eliminar columna: ' + error.message);
-      fetchData();
-      return;
+        setColumnas((prev) =>
+          prev
+            .filter((c) => c.estadoOriginal !== nombre)
+            .map((c) =>
+              c.estadoOriginal === fallbackCol
+                ? {
+                    ...c,
+                    proyectos: [
+                      ...c.proyectos,
+                      ...proyectosAMover.map((p) => ({ ...p, estado: fallbackCol }))
+                    ]
+                  }
+                : c
+            )
+        );
+      } else {
+        setColumnas((prev) => prev.filter((c) => c.estadoOriginal !== nombre));
+      }
+
+      setEstados((prev) => prev.filter((e) => e !== nombre));
+
+      const { error } = await supabase.from('columnas').delete().eq('nombre', nombre);
+      if (error) {
+        showError('Error al eliminar columna: ' + error.message);
+        await fetchData(false);
+        return;
+      }
+
+      await persistActiveColumnOrder(activeRemaining);
+      logAudit(session, 'Eliminó columna del tablero', { columna: nombre });
+    } finally {
+      setIsSaving(false);
+      mutatingRef.current = false;
     }
-
-    logAudit(session, 'Eliminó columna del tablero', { columna: nombre });
   };
-
-  const canDragProject = useCallback((proyecto) => {
-    if (canManageBoard) return true;
-    if (!proyecto || !userId) return false;
-    return (proyecto.encargados || []).some((e) => e.user_id === userId || e.id === userId);
-  }, [canManageBoard, userId]);
 
   const handleDragStart = (event) => {
     const { active } = event;
     const type = active.data.current?.type;
 
     if (type === 'Column') {
-      if (!canManageBoard) {
-        showError('Solo Dirección o el equipo de Operaciones pueden reordenar columnas.');
-        return;
-      }
       const col = columnas.find((c) => c.estadoOriginal === active.id);
       setColumnaActiva(col);
       return;
@@ -465,10 +533,6 @@ export default function KanbanBoard({ session: sessionProp }) {
 
     if (type === 'Card') {
       const proyecto = active.data.current?.proyecto;
-      if (!canDragProject(proyecto)) {
-        showError('Solo los encargados de este proyecto o el equipo de Operaciones pueden mover esta tarjeta.');
-        return;
-      }
       setProyectoActivo(proyecto);
       setEstadoOrigenReal(proyecto.estado);
     }
@@ -478,7 +542,6 @@ export default function KanbanBoard({ session: sessionProp }) {
     const { active, over } = event;
     if (!over) return;
     if (active.data.current?.type === 'Column') return;
-    if (active.data.current?.type === 'Card' && !canDragProject(active.data.current?.proyecto)) return;
 
     const activeId = active.id;
     const overId = over.id;
@@ -513,7 +576,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     }
   };
 
-  // Drag & Drop 100% libre: guarda de inmediato sin bloqueos ni popups
+  // Drag & Drop 100% libre: sin restricciones para mover columnas ni proyectos
   const handleDragEnd = async (event) => {
     const { active, over } = event;
     setProyectoActivo(null);
@@ -523,41 +586,42 @@ export default function KanbanBoard({ session: sessionProp }) {
     const type = active.data.current?.type;
 
     if (type === 'Column') {
-      if (!canManageBoard) return;
       const overColName = estados.includes(over.id) ? over.id : encontrarEstadoPorId(over.id);
       if (!overColName || active.id === overColName) return;
+      if (active.id === 'Archivado' || overColName === 'Archivado') return;
 
-      const oldIndex = estados.indexOf(active.id);
-      const newIndex = estados.indexOf(overColName);
+      const activeOnly = estados.filter((e) => e !== 'Archivado');
+      const oldIndex = activeOnly.indexOf(active.id);
+      const newIndex = activeOnly.indexOf(overColName);
       if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
 
-      const nuevosEstados = arrayMove(estados, oldIndex, newIndex);
+      const nuevosActivos = arrayMove(activeOnly, oldIndex, newIndex);
+      const nuevosEstados = estados.includes('Archivado') ? [...nuevosActivos, 'Archivado'] : nuevosActivos;
+
       setEstados(nuevosEstados);
       setColumnas((prev) => {
         const orderMap = new Map(nuevosEstados.map((name, idx) => [name, idx]));
         return [...prev].sort((a, b) => (orderMap.get(a.estadoOriginal) ?? 999) - (orderMap.get(b.estadoOriginal) ?? 999));
       });
 
+      mutatingRef.current = true;
       setIsSaving(true);
-      const results = await Promise.all(
-        nuevosEstados.map((nombreCol, idx) =>
-          supabase.from('columnas').update({ orden: idx }).eq('nombre', nombreCol)
-        )
-      );
-      setIsSaving(false);
-
-      const failed = results.find((r) => r.error);
-      if (failed) {
-        showError('No se pudo guardar el orden de las columnas: ' + failed.error.message);
-        fetchData();
-      } else {
-        logAudit(session, 'Reordenó columnas del tablero', { orden: nuevosEstados });
+      try {
+        const orderErr = await persistActiveColumnOrder(nuevosActivos);
+        if (orderErr) {
+          showError('No se pudo guardar el orden de las columnas: ' + orderErr.message);
+          await fetchData(false);
+        } else {
+          logAudit(session, 'Reordenó columnas del tablero', { orden: nuevosActivos });
+        }
+      } finally {
+        setIsSaving(false);
+        mutatingRef.current = false;
       }
       return;
     }
 
     if (type === 'Card') {
-      if (!canDragProject(active.data.current?.proyecto)) return;
       const colIndex = columnasRef.current.findIndex((c) => c.proyectos.some((p) => p.id === active.id));
       if (colIndex === -1) return;
 
@@ -565,7 +629,17 @@ export default function KanbanBoard({ session: sessionProp }) {
       const cambioDeFase = estadoOrigenReal && estadoOrigenReal !== destColumn;
       const nowIso = new Date().toISOString();
 
-      const proyectosFinales = columnasRef.current[colIndex].proyectos.map((p, i) => {
+      let proyectosFinales = [...columnasRef.current[colIndex].proyectos];
+      // Si se soltó sobre otra tarjeta en la misma columna, reordenar
+      if (!cambioDeFase && over.id !== active.id && !estados.includes(over.id)) {
+        const oldIdx = proyectosFinales.findIndex((p) => p.id === active.id);
+        const newIdx = proyectosFinales.findIndex((p) => p.id === over.id);
+        if (oldIdx !== -1 && newIdx !== -1 && oldIdx !== newIdx) {
+          proyectosFinales = arrayMove(proyectosFinales, oldIdx, newIdx);
+        }
+      }
+
+      proyectosFinales = proyectosFinales.map((p, i) => {
         const updated = { ...p, orden: i, estado: destColumn };
         if (p.id === active.id && cambioDeFase) {
           updated.dias = 0;
@@ -580,24 +654,34 @@ export default function KanbanBoard({ session: sessionProp }) {
         return nuevas;
       });
 
+      mutatingRef.current = true;
       setIsSaving(true);
       try {
-        for (const p of proyectosFinales) {
-          const updateData = { orden: p.orden, estado: p.estado };
-          if (p.id === active.id && cambioDeFase) {
-            updateData.fecha_ultima_actualizacion = nowIso;
-            await logAudit(session, 'Movió proyecto de fase', {
-              proyecto_id: p.id,
-              titulo: p.titulo,
-              nuevo_estado: destColumn,
-              origen: estadoOrigenReal
-            });
-          }
-          const { error: err } = await supabase.from('proyectos').update(updateData).eq('id', p.id);
-          if (err) showError('Error guardando proyecto: ' + err.message);
+        const results = await Promise.all(
+          proyectosFinales.map((p) => {
+            const updateData = { orden: p.orden, estado: p.estado };
+            if (p.id === active.id && cambioDeFase) {
+              updateData.fecha_ultima_actualizacion = nowIso;
+            }
+            return supabase.from('proyectos').update(updateData).eq('id', p.id);
+          })
+        );
+
+        const failed = results.find((r) => r.error);
+        if (failed) {
+          showError('Error guardando proyecto: ' + failed.error.message);
+        } else if (cambioDeFase) {
+          const movedCard = proyectosFinales.find((p) => p.id === active.id);
+          await logAudit(session, 'Movió proyecto de fase', {
+            proyecto_id: active.id,
+            titulo: movedCard?.titulo || '',
+            nuevo_estado: destColumn,
+            origen: estadoOrigenReal
+          });
         }
       } finally {
         setIsSaving(false);
+        mutatingRef.current = false;
       }
     }
   };
@@ -771,7 +855,7 @@ export default function KanbanBoard({ session: sessionProp }) {
                 </button>
               </div>
             ) : (
-              <SortableContext items={estados} strategy={horizontalListSortingStrategy}>
+              <SortableContext items={visibleColumns.map((c) => c.estadoOriginal)} strategy={horizontalListSortingStrategy}>
                 {visibleColumns.map((col) => (
                   <KanbanColumn
                     key={col.estadoOriginal}
@@ -783,16 +867,16 @@ export default function KanbanBoard({ session: sessionProp }) {
                     idEstado={col.estadoOriginal}
                     onAddProject={() => setAddProjectColumnId(col.estadoOriginal)}
                     onCardClick={setProyectoDetalleId}
-                    canManageBoard={canManageBoard}
-                    onRenameColumn={canManageBoard ? handleUpdateColumna : null}
-                    onDeleteColumn={canManageBoard ? handleDeleteColumna : null}
+                    canManageBoard={true}
+                    onRenameColumn={handleUpdateColumna}
+                    onDeleteColumn={handleDeleteColumna}
                     onBotClick={() => setIsAgentOpen(col.estadoOriginal)}
                   />
                 ))}
               </SortableContext>
             )}
 
-            {canManageBoard && !isFiltering && (
+            {!isFiltering && (
               <button className={styles.botonAgregarColumna} onClick={() => setIsAddColumnOpen(true)}>
                 <Plus size={20} /> Añadir columna
               </button>

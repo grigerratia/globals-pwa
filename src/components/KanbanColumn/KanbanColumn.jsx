@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Plus, GripHorizontal, Edit2, Check, X, Trash2, Sparkles } from 'lucide-react';
@@ -48,11 +48,8 @@ export default function KanbanColumn({
   const [draftTitle, setDraftTitle] = useState(titulo);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useEffect(() => {
-    setDraftTitle(titulo);
-  }, [titulo]);
-
-  const canDragColumn = Boolean(canManageBoard && !isEditingTitle && !isOverlay);
+  const isSystemArchived = String(titulo || '').toLowerCase() === 'archivado';
+  const canDragColumn = Boolean(canManageBoard && !isSystemArchived && !isEditingTitle && !isOverlay);
 
   const {
     attributes,
@@ -78,7 +75,6 @@ export default function KanbanColumn({
   };
 
   const columnaClases = `${styles.column} ${isDragging ? styles.columnDragging : ''} ${isOverlay ? styles.columnOverlay : ''}`;
-  const isSystemArchived = String(titulo || '').toLowerCase() === 'archivado';
 
   const handleSaveRename = (e) => {
     if (e) e.preventDefault();
@@ -139,6 +135,7 @@ export default function KanbanColumn({
                 title={titulo}
                 onDoubleClick={() => {
                   if (canManageBoard && !isSystemArchived && onRenameColumn) {
+                    setDraftTitle(titulo);
                     setIsEditingTitle(true);
                   }
                 }}
@@ -158,6 +155,7 @@ export default function KanbanColumn({
                     onClick={(e) => {
                       e.stopPropagation();
                       setConfirmDelete(false);
+                      setDraftTitle(titulo);
                       setIsEditingTitle(true);
                     }}
                     title="Renombrar columna"
@@ -165,7 +163,7 @@ export default function KanbanColumn({
                     <Edit2 size={13} />
                   </button>
                 )}
-                {onDeleteColumn && cantidad === 0 && (
+                {onDeleteColumn && (
                   <button
                     type="button"
                     className={styles.headerIconBtn}
@@ -173,7 +171,7 @@ export default function KanbanColumn({
                       e.stopPropagation();
                       setConfirmDelete((v) => !v);
                     }}
-                    title="Eliminar columna vacía"
+                    title="Eliminar columna"
                   >
                     <Trash2 size={13} />
                   </button>
@@ -184,9 +182,9 @@ export default function KanbanColumn({
         )}
       </div>
 
-      {confirmDelete && canManageBoard && cantidad === 0 && (
+      {confirmDelete && canManageBoard && !isSystemArchived && (
         <div className={styles.deleteConfirmBar}>
-          <span>¿Eliminar columna?</span>
+          <span>{cantidad > 0 ? `¿Eliminar y mover ${cantidad}?` : '¿Eliminar columna?'}</span>
           <div>
             <button
               type="button"

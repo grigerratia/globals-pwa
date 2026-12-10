@@ -209,7 +209,7 @@ export default function App() {
         <Route
           path="/admin/whatsapp"
           element={
-            <ProtectedRoute allowedRoles={[ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL]}>
+            <ProtectedRoute allowedRoles={[ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES]}>
               <WhatsAppAdmin />
             </ProtectedRoute>
           }

@@ -8,22 +8,28 @@ import styles from './WhatsAppAdmin.module.scss';
 
 export default function WhatsAppAdmin() {
   const { session, profile } = useAuth();
-  const canDisconnect = canManageWhatsAppConnection(profile?.rol);
+  const canManage = canManageWhatsAppConnection(profile?.rol);
 
   const [status, setStatus] = useState('LOADING');
   const [qr, setQr] = useState(null);
   const [connectedPhone, setConnectedPhone] = useState(null);
   const [manualDisconnected, setManualDisconnected] = useState(false);
+  const [lastError, setLastError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState(null); // { type: 'ok'|'err', text }
+  const [feedback, setFeedback] = useState(null);
 
   const fetchStatus = useCallback(async () => {
     try {
       const data = await apiFetch('/api/whatsapp/status');
-      setStatus(data.status || 'DISCONNECTED');
+      const nextStatus = data.status || 'DISCONNECTED';
+      setStatus(nextStatus);
       setQr(data.qr || null);
       setConnectedPhone(data.connectedPhone || null);
       setManualDisconnected(Boolean(data.manualDisconnected));
+      setLastError(data.lastError || null);
+      if (nextStatus === 'QR_READY' || nextStatus === 'CONNECTED') {
+        setFeedback((prev) => (prev?.type === 'ok' && prev.text.includes('Generando') ? null : prev));
+      }
     } catch (err) {
       setStatus('ERROR');
       setFeedback({ type: 'err', text: err.message || 'No se pudo consultar el estado.' });
@@ -31,10 +37,15 @@ export default function WhatsAppAdmin() {
   }, []);
 
   useEffect(() => {
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 5000);
-    return () => clearInterval(interval);
+    const t = setTimeout(fetchStatus, 0);
+    return () => clearTimeout(t);
   }, [fetchStatus]);
+
+  useEffect(() => {
+    const delay = status === 'CONNECTING' || status === 'QR_READY' ? 2000 : 5000;
+    const interval = setInterval(fetchStatus, delay);
+    return () => clearInterval(interval);
+  }, [fetchStatus, status]);
 
   const handleDisconnect = async () => {
     if (
@@ -58,13 +69,18 @@ export default function WhatsAppAdmin() {
     }
   };
 
-  const handleReconnect = async () => {
+  const handleReconnect = async ({ clearSession = false } = {}) => {
     setBusy(true);
     setFeedback(null);
     try {
-      await apiFetch('/api/whatsapp/connect', { method: 'POST' });
+      await apiFetch('/api/whatsapp/connect', {
+        method: 'POST',
+        body: JSON.stringify({ clearSession })
+      });
+      setStatus('CONNECTING');
+      setQr(null);
       setFeedback({ type: 'ok', text: 'Generando código QR... espera unos segundos.' });
-      setTimeout(fetchStatus, 2500);
+      setTimeout(fetchStatus, 1800);
     } catch (err) {
       setFeedback({ type: 'err', text: err.message || 'No se pudo iniciar la conexión.' });
     } finally {
@@ -90,6 +106,7 @@ export default function WhatsAppAdmin() {
     QR_READY: { label: 'Esperando QR', cls: styles.qr },
     CONNECTING: { label: 'Conectando...', cls: styles.connecting },
     DISCONNECTED: { label: 'Desconectado', cls: styles.disconnected },
+    DISABLED: { label: 'Desactivado', cls: styles.disconnected },
     LOADING: { label: 'Cargando...', cls: styles.connecting },
     ERROR: { label: 'Sin conexión', cls: styles.disconnected }
   };
@@ -119,6 +136,12 @@ export default function WhatsAppAdmin() {
             </div>
           )}
 
+          {status === 'CONNECTING' && !qr && (
+            <div className={styles.infoBox}>
+              Estableciendo conexión con WhatsApp y generando el código QR...
+            </div>
+          )}
+
           {status === 'CONNECTED' && (
             <div className={styles.infoBox}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.25rem' }}>
@@ -129,11 +152,15 @@ export default function WhatsAppAdmin() {
             </div>
           )}
 
-          {(status === 'DISCONNECTED' || status === 'ERROR') && (
+          {(status === 'DISCONNECTED' || status === 'DISABLED' || status === 'ERROR') && (
             <div className={styles.infoBox}>
-              {manualDisconnected
-                ? 'WhatsApp fue desconectado manualmente. Pulsa "Conectar WhatsApp" para generar un nuevo código QR.'
-                : 'WhatsApp está desconectado o desactivado en este entorno.'}
+              {status === 'DISABLED'
+                ? 'WhatsApp está desactivado en las variables de entorno del servidor.'
+                : manualDisconnected
+                ? 'WhatsApp fue desconectado manualmente. Pulsa "Conectar WhatsApp / Generar QR" para vincularlo.'
+                : lastError
+                ? `WhatsApp desconectado (${lastError}). Pulsa para generar un nuevo QR.`
+                : 'WhatsApp está desconectado. Pulsa el botón para generar un nuevo código QR.'}
             </div>
           )}
 
@@ -150,11 +177,11 @@ export default function WhatsAppAdmin() {
               </button>
             )}
 
-            {canDisconnect && (status === 'DISCONNECTED' || status === 'ERROR') && (
+            {canManage && (status === 'DISCONNECTED' || status === 'ERROR') && (
               <button
                 type="button"
                 className={styles.btnConnect}
-                onClick={handleReconnect}
+                onClick={() => handleReconnect({ clearSession: true })}
                 disabled={busy}
               >
                 <RefreshCw size={16} />
@@ -162,7 +189,19 @@ export default function WhatsAppAdmin() {
               </button>
             )}
 
-            {canDisconnect && (status === 'CONNECTED' || status === 'QR_READY' || status === 'CONNECTING') && (
+            {canManage && status === 'QR_READY' && (
+              <button
+                type="button"
+                className={styles.btnConnect}
+                onClick={() => handleReconnect({ clearSession: true })}
+                disabled={busy}
+              >
+                <RefreshCw size={16} />
+                <span>{busy ? 'Actualizando...' : 'Generar otro QR'}</span>
+              </button>
+            )}
+
+            {canManage && (status === 'CONNECTED' || status === 'QR_READY' || status === 'CONNECTING') && (
               <button
                 type="button"
                 className={styles.btnDisconnect}
