@@ -360,3 +360,88 @@
 }
 
 .loading { display: flex; justify-content: center; align-items: center; height: 100vh; color: var(--ink-secondary); font-size: 1rem; }
+
+.quickCompraForm {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+
+  input {
+    flex: 1.3;
+    min-width: 170px;
+    height: 36px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-size: 0.85rem;
+    outline: none;
+
+    &:focus { border-color: var(--gold-luxury); background: var(--bg-surface); }
+  }
+
+  select {
+    flex: 1;
+    min-width: 165px;
+    height: 36px;
+    padding: 0 0.65rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-size: 0.83rem;
+    outline: none;
+
+    &:focus { border-color: var(--gold-luxury); background: var(--bg-surface); }
+  }
+
+  button {
+    height: 36px;
+    padding: 0 0.85rem;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--gold-luxury);
+    color: #FFFFFF;
+    font-size: 0.83rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    cursor: pointer;
+
+    &:hover:not(:disabled) { background: var(--gold-hover); }
+    &:disabled { opacity: 0.5; cursor: not-allowed; }
+  }
+}
+
+.compraError {
+  margin: -0.4rem 0 0.8rem;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.generalCompraRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.removeCompraBtn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 0.2rem;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+
+  &:hover {
+    color: var(--danger);
+    background: var(--danger-bg);
+  }
+}

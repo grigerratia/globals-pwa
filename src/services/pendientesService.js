@@ -271,4 +271,6 @@ export async function deletePendiente(taskOrId) {
 
   const { error } = await supabase.from('pendientes').delete().eq('id', id);
   if (error) throw error;
+
+  await supabase.from('leads').update({ pendiente_id: null }).eq('pendiente_id', String(id)).catch(() => {});
 }

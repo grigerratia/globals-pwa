@@ -9,7 +9,68 @@ export async function fetchLeads() {
     .order('created_at', { ascending: false });
 
   if (error) throw error;
-  return data || [];
+  const rows = data || [];
+  if (rows.length === 0) return [];
+
+  // Reconciliar vínculos con levantamientos, pendientes y proyectos existentes
+  const levIds = [...new Set(rows.map((r) => r.levantamiento_id).filter(Boolean))];
+  const pendIds = [...new Set(rows.map((r) => r.pendiente_id).filter(Boolean))];
+  const proyIds = [...new Set(rows.map((r) => r.proyecto_id).filter(Boolean))];
+
+  const [levRes, pendRes, proyRes] = await Promise.all([
+    levIds.length
+      ? supabase.from('levantamientos').select('id').in('id', levIds)
+      : Promise.resolve({ data: [], error: null }),
+    pendIds.length
+      ? supabase.from('pendientes').select('id').in('id', pendIds)
+      : Promise.resolve({ data: [], error: null }),
+    proyIds.length
+      ? supabase
+          .from('proyectos')
+          .select('id, estado')
+          .in('id', proyIds)
+      : Promise.resolve({ data: [], error: null })
+  ]);
+
+  const existingLevs = levRes.error ? null : new Set((levRes.data || []).map((x) => String(x.id)));
+  const existingPends = pendRes.error ? null : new Set((pendRes.data || []).map((x) => String(x.id)));
+  const existingProys = proyRes.error
+    ? null
+    : new Set(
+        (proyRes.data || [])
+          .filter((x) => !/ocult/i.test(String(x.estado || '')))
+          .map((x) => String(x.id))
+      );
+
+  const staleUpdates = [];
+  const cleaned = rows.map((row) => {
+    const patch = {};
+    if (row.levantamiento_id && existingLevs && !existingLevs.has(String(row.levantamiento_id))) {
+      patch.levantamiento_id = null;
+    }
+    if (row.pendiente_id && existingPends && !existingPends.has(String(row.pendiente_id))) {
+      patch.pendiente_id = null;
+    }
+    if (row.proyecto_id && existingProys && !existingProys.has(String(row.proyecto_id))) {
+      patch.proyecto_id = null;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      staleUpdates.push({ id: row.id, patch });
+      return { ...row, ...patch };
+    }
+    return row;
+  });
+
+  if (staleUpdates.length > 0) {
+    Promise.all(
+      staleUpdates.map(({ id, patch }) =>
+        supabase.from('leads').update(patch).eq('id', id)
+      )
+    ).catch(() => {});
+  }
+
+  return cleaned;
 }
 
 export async function createManualLead({
@@ -88,8 +149,8 @@ export async function convertLeadToLevantamiento({ session, profile, lead }) {
 
   if (error) throw error;
 
+  // No cambiar estado del lead automáticamente: el check de contactado solo se marca por clic manual
   const updatedLead = await updateLead(lead.id, {
-    estado: 'convertido',
     levantamiento_id: String(created.id)
   });
 
@@ -135,9 +196,8 @@ export async function convertLeadToPendiente({ session, profile, lead }) {
     fechaLimite: dateInputToIso(tomorrowStr)
   });
 
-  const nextEstado = lead.estado === 'nuevo' ? 'contactado' : lead.estado;
+  // Mantener estado actual hasta que el usuario haga clic en Contactado
   const updatedLead = await updateLead(lead.id, {
-    estado: nextEstado,
     pendiente_id: String(created.id)
   });
 
@@ -200,7 +260,6 @@ export async function convertLeadToProject({
   if (error) throw error;
 
   const updatedLead = await updateLead(lead.id, {
-    estado: 'convertido',
     proyecto_id: String(created.id)
   });
 

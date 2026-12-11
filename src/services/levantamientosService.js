@@ -126,6 +126,8 @@ export async function deleteLevantamiento({ session, lev }) {
   const { error } = await supabase.from('levantamientos').delete().eq('id', lev.id);
   if (error) throw error;
 
+  await supabase.from('leads').update({ levantamiento_id: null }).eq('levantamiento_id', String(lev.id)).catch(() => {});
+
   logAudit(session, 'Eliminó Hoja de Levantamiento', {
     levantamiento_id: lev.id,
     cliente: lev.cliente_empresa

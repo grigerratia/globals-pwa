@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../supabase';
-import { ShoppingCart, DollarSign, Users, Bell, BellRing, Trash2, UserPlus, UserCheck, Sliders } from 'lucide-react';
+import { ShoppingCart, DollarSign, Users, Bell, BellRing, Trash2, UserPlus, UserCheck, Sliders, Plus } from 'lucide-react';
 import styles from './AdminRRHHDashboard.module.scss';
 import { logAudit } from '../../utils/audit';
 import TopHeader from '../TopHeader/TopHeader';
@@ -14,6 +14,11 @@ export default function AdminRRHHDashboard({ session }) {
   const { profile } = useAuth();
   const showMasterSystem = isMaster(profile?.rol);
   const [proyectos, setProyectos] = useState([]);
+  const [comprasGenerales, setComprasGenerales] = useState([]);
+  const [newCompraNombre, setNewCompraNombre] = useState('');
+  const [newCompraProyectoId, setNewCompraProyectoId] = useState('');
+  const [addingCompra, setAddingCompra] = useState(false);
+  const [compraError, setCompraError] = useState('');
   const [empleados, setEmpleados] = useState([]);
   const [pendingRoleSelection, setPendingRoleSelection] = useState({});
   const [loading, setLoading] = useState(true);
@@ -57,9 +62,21 @@ export default function AdminRRHHDashboard({ session }) {
     }
   }, []);
 
+  const fetchComprasGenerales = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('compras_generales')
+      .select('*')
+      .eq('comprado', false)
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      setComprasGenerales(data);
+    }
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
-    Promise.all([fetchProyectos(), fetchUsers()]).finally(() => {
+    Promise.all([fetchProyectos(), fetchUsers(), fetchComprasGenerales()]).finally(() => {
       if (isMounted) setLoading(false);
     });
 
@@ -70,6 +87,7 @@ export default function AdminRRHHDashboard({ session }) {
       .channel(`admin_dashboard_${Date.now()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'proyectos' }, fetchProyectos)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, fetchUsers)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'compras_generales' }, fetchComprasGenerales)
       .subscribe();
 
     return () => {
@@ -77,7 +95,79 @@ export default function AdminRRHHDashboard({ session }) {
       window.removeEventListener('globals:proyectos-changed', handleLocalChange);
       supabase.removeChannel(channel);
     };
-  }, [fetchProyectos, fetchUsers]);
+  }, [fetchProyectos, fetchUsers, fetchComprasGenerales]);
+
+  const handleAddCompra = async (e) => {
+    e.preventDefault();
+    const nombre = newCompraNombre.trim();
+    if (!nombre || addingCompra) return;
+
+    setAddingCompra(true);
+    setCompraError('');
+    try {
+      if (newCompraProyectoId) {
+        const target = proyectos.find((p) => String(p.id) === String(newCompraProyectoId));
+        if (!target) throw new Error('Proyecto no encontrado.');
+        const updatedMats = [...(target.materiales || []), { nombre, comprado: false }];
+        const updates = {
+          materiales: updatedMats,
+          materiales_comprados: false,
+          fecha_ultima_actualizacion: new Date().toISOString()
+        };
+        const { error } = await supabase.from('proyectos').update(updates).eq('id', target.id);
+        if (error) throw error;
+        setProyectos((prev) => prev.map((p) => (p.id === target.id ? { ...p, ...updates } : p)));
+        logAudit(session, 'Agregó material a comprar (Admin)', {
+          proyecto_id: target.id,
+          titulo: target.titulo,
+          material: nombre
+        });
+      } else {
+        const { data, error } = await supabase
+          .from('compras_generales')
+          .insert([
+            {
+              nombre,
+              comprado: false,
+              creado_por: session?.user?.id || null
+            }
+          ])
+          .select('*')
+          .single();
+        if (error) {
+          if (error.message?.includes('compras_generales')) {
+            throw new Error('Falta ejecutar supabase_compras_generales.sql en Supabase.');
+          }
+          throw error;
+        }
+        setComprasGenerales((prev) => [data, ...prev]);
+        logAudit(session, 'Agregó compra general de Global\'s', { item: nombre });
+      }
+      setNewCompraNombre('');
+    } catch (err) {
+      setCompraError(err.message || 'No se pudo agregar la compra.');
+    } finally {
+      setAddingCompra(false);
+    }
+  };
+
+  const handleToggleCompraGeneral = async (item) => {
+    setComprasGenerales((prev) => prev.filter((c) => c.id !== item.id));
+    const { error } = await supabase
+      .from('compras_generales')
+      .update({ comprado: true, updated_at: new Date().toISOString() })
+      .eq('id', item.id);
+    if (error) {
+      fetchComprasGenerales();
+      return;
+    }
+    logAudit(session, 'Marcó compra general como comprada', { item: item.nombre });
+  };
+
+  const handleDeleteCompraGeneral = async (item) => {
+    setComprasGenerales((prev) => prev.filter((c) => c.id !== item.id));
+    await supabase.from('compras_generales').delete().eq('id', item.id);
+  };
 
   const handleUpdateMaterial = async (proyecto, matIndex, newValue) => {
     const updatedMats = [...(proyecto.materiales || [])];
@@ -198,10 +288,12 @@ export default function AdminRRHHDashboard({ session }) {
   const proyectosConCompras = proyectos.filter((p) => p.materiales && p.materiales.length > 0);
   const proyectosPresupuestoAprobado = proyectos.filter((p) => !!p.presupuesto_aprobado);
   const proyectosPendientesPresupuesto = proyectos.filter((p) => !p.presupuesto_aprobado);
-  const materialsCount = proyectosConCompras.reduce(
-    (acc, p) => acc + (p.materiales?.filter((m) => !m.comprado).length || 0),
-    0
-  );
+  const materialsCount =
+    comprasGenerales.length +
+    proyectosConCompras.reduce(
+      (acc, p) => acc + (p.materiales?.filter((m) => !m.comprado).length || 0),
+      0
+    );
 
   const pendientes = empleados.filter((e) => !e.activo || e.rol === ROLES.PENDIENTE);
   const activos = empleados.filter((e) => e.activo && e.rol !== ROLES.PENDIENTE);
@@ -268,8 +360,68 @@ export default function AdminRRHHDashboard({ session }) {
                   <h2><ShoppingCart size={20} /> Lista de Compras Pendientes ({materialsCount})</h2>
                 </div>
                 <div className={styles.panelBody}>
-                  {proyectosConCompras.length === 0 ? (
-                    <p className={styles.empty}>No hay proyectos con materiales registrados.</p>
+                  <form className={styles.quickCompraForm} onSubmit={handleAddCompra}>
+                    <input
+                      type="text"
+                      placeholder="Agregar compra o material..."
+                      value={newCompraNombre}
+                      onChange={(e) => setNewCompraNombre(e.target.value)}
+                      disabled={addingCompra}
+                    />
+                    <select
+                      value={newCompraProyectoId}
+                      onChange={(e) => setNewCompraProyectoId(e.target.value)}
+                      disabled={addingCompra}
+                      aria-label="Destino de compra"
+                    >
+                      <option value="">Global's (compra general)</option>
+                      {proyectos.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.titulo}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="submit" disabled={addingCompra || !newCompraNombre.trim()}>
+                      <Plus size={15} />
+                      <span>Agregar</span>
+                    </button>
+                  </form>
+                  {compraError && <p className={styles.compraError}>{compraError}</p>}
+
+                  {comprasGenerales.length > 0 && (
+                    <div className={styles.projectCard}>
+                      <div className={styles.projectHeader}>
+                        <h3>Compras para Global's</h3>
+                        <span className={styles.badge}>General</span>
+                      </div>
+                      <ul className={styles.materialList}>
+                        {comprasGenerales.map((item) => (
+                          <li key={item.id} className={styles.generalCompraRow}>
+                            <label className={styles.checkContainer}>
+                              <input
+                                type="checkbox"
+                                checked={false}
+                                onChange={() => handleToggleCompraGeneral(item)}
+                              />
+                              <span className={styles.checkmark}></span>
+                              {item.nombre}
+                            </label>
+                            <button
+                              type="button"
+                              className={styles.removeCompraBtn}
+                              onClick={() => handleDeleteCompraGeneral(item)}
+                              title="Eliminar"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {proyectosConCompras.length === 0 && comprasGenerales.length === 0 ? (
+                    <p className={styles.empty}>No hay compras pendientes registradas.</p>
                   ) : (
                     proyectosConCompras.map((p) => {
                       const matsPend = p.materiales?.filter((m) => !m.comprado) || [];

@@ -8,7 +8,6 @@ import {
   ListChecks,
   Briefcase,
   Check,
-  Archive,
   Trash2,
   X,
   Phone
@@ -221,17 +220,21 @@ export default function LeadsView() {
   };
 
   const counts = useMemo(() => {
-    const c = { nuevo: 0, contactado: 0, convertido: 0, descartado: 0 };
+    let nuevo = 0;
+    let contactado = 0;
     for (const l of leads) {
-      if (c[l.estado] !== undefined) c[l.estado] += 1;
+      if (l.estado === 'contactado') contactado += 1;
+      else nuevo += 1;
     }
-    return c;
+    return { nuevo, contactado };
   }, [leads]);
 
   const visibleLeads = useMemo(() => {
     const q = query.trim().toLowerCase();
     return leads.filter((l) => {
-      if (l.estado !== tab) return false;
+      const isContactado = l.estado === 'contactado';
+      if (tab === 'contactado' && !isContactado) return false;
+      if (tab === 'nuevo' && isContactado) return false;
       if (!q) return true;
       const hay = `${l.titulo} ${l.cliente_empresa} ${l.cliente_nombre} ${l.cliente_telefono} ${l.notas}`.toLowerCase();
       return hay.includes(q);
@@ -260,9 +263,7 @@ export default function LeadsView() {
             <nav className={styles.tabs} aria-label="Filtrar leads">
               {[
                 { key: 'nuevo', label: 'Nuevos' },
-                { key: 'contactado', label: 'Contactados' },
-                { key: 'convertido', label: 'Convertidos' },
-                { key: 'descartado', label: 'Descartados' }
+                { key: 'contactado', label: 'Contactados' }
               ].map((t) => (
                 <button
                   key={t.key}
@@ -450,7 +451,7 @@ export default function LeadsView() {
                     </div>
 
                     <div className={styles.secondaryActions}>
-                      {lead.estado === 'nuevo' && (
+                      {lead.estado !== 'contactado' && (
                         <button
                           type="button"
                           className={styles.iconBtn}
@@ -459,17 +460,6 @@ export default function LeadsView() {
                           title="Marcar como contactado"
                         >
                           <Check size={15} />
-                        </button>
-                      )}
-                      {lead.estado !== 'descartado' && (
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          onClick={() => handleSetEstado(lead, 'descartado')}
-                          disabled={isBusy}
-                          title="Descartar"
-                        >
-                          <Archive size={15} />
                         </button>
                       )}
                       {isConfirmDel ? (

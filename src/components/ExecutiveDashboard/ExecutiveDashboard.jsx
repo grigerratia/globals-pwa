@@ -6,11 +6,13 @@ import {
   Palette,
   ListChecks,
   Briefcase,
-  ChevronRight
+  ChevronRight,
+  Inbox,
+  Shield
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { canAccessPropuestas } from '../../config/roles';
+import { ROLES, canAccessPropuestas } from '../../config/roles';
 import { listOfflineLevantamientos } from '../../utils/offlineLevantamientos';
 import styles from './ExecutiveDashboard.module.scss';
 import GlobalSearch from '../GlobalSearch/GlobalSearch';
@@ -45,6 +47,8 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
 
   const [counts, setCounts] = useState({
     levantamientos: 0,
+    leads: 0,
+    equipo: 0,
     diseno: 0,
     pendientes: 0,
     trabajos: 0
@@ -57,6 +61,12 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
 
   const rol = profile?.rol;
   const showDisenoCard = canAccessPropuestas(rol);
+  const showLeadsInsteadOfLev = [
+    ROLES.DIRECTOR_COMERCIAL,
+    ROLES.GERENTE_OPERACIONES,
+    ROLES.ASISTENTE_OPERACIONES
+  ].includes(rol);
+  const showEquipoCard = rol === ROLES.ADMIN_RRHH;
 
   const fetchLogs = useCallback(async () => {
     try {
@@ -76,12 +86,29 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
 
   const refreshCounts = useCallback(async () => {
     try {
-      const [levRes, offlineLevs, propRes, pendRes, proyRes] = await Promise.all([
-        supabase
-          .from('levantamientos')
-          .select('id, estado')
-          .neq('estado', 'archivado'),
-        listOfflineLevantamientos().catch(() => []),
+      const [levRes, offlineLevs, leadsRes, equipoRes, propRes, pendRes, proyRes] = await Promise.all([
+        !showLeadsInsteadOfLev
+          ? supabase
+              .from('levantamientos')
+              .select('id, estado')
+              .neq('estado', 'archivado')
+          : Promise.resolve({ data: [], error: null }),
+        !showLeadsInsteadOfLev
+          ? listOfflineLevantamientos().catch(() => [])
+          : Promise.resolve([]),
+        showLeadsInsteadOfLev
+          ? supabase
+              .from('leads')
+              .select('id, estado')
+              .neq('estado', 'contactado')
+          : Promise.resolve({ data: [], error: null }),
+        showEquipoCard
+          ? supabase
+              .from('profiles')
+              .select('id')
+              .eq('activo', true)
+              .neq('rol', 'pendiente')
+          : Promise.resolve({ data: [], error: null }),
         showDisenoCard
           ? supabase
               .from('propuestas_diseno')
@@ -100,11 +127,15 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
 
       const activeJobs = (proyRes.data || []).filter((p) => !isClosedOrInactiveProject(p.estado)).length;
       const levCount = (levRes.error ? 0 : (levRes.data || []).length) + (offlineLevs?.length || 0);
+      const leadsCount = leadsRes.error ? 0 : (leadsRes.data || []).length;
+      const equipoCount = equipoRes.error ? 0 : (equipoRes.data || []).length;
       const disenoCount = propRes.error ? 0 : (propRes.data || []).length;
       const pendCount = pendRes.error ? 0 : (pendRes.data || []).length;
 
       setCounts({
         levantamientos: levCount,
+        leads: leadsCount,
+        equipo: equipoCount,
         diseno: disenoCount,
         pendientes: pendCount,
         trabajos: activeJobs
@@ -112,7 +143,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     } catch (err) {
       console.warn('Error actualizando contadores:', err);
     }
-  }, [showDisenoCard, userId]);
+  }, [showDisenoCard, showLeadsInsteadOfLev, showEquipoCard, userId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -152,6 +183,9 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => {
         if (isMounted) refreshCounts();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, () => {
+        if (isMounted) refreshCounts();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'pendientes' }, () => {
         if (isMounted) refreshCounts();
       })
@@ -180,13 +214,30 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
   }
 
   const cards = [
-    {
-      key: 'levantamiento',
-      title: 'Levantamiento',
-      count: counts.levantamientos,
-      cls: styles.cardLevantamiento,
-      icon: ClipboardList,
-      path: '/levantamientos'
+    showLeadsInsteadOfLev
+      ? {
+          key: 'leads',
+          title: 'Leads',
+          count: counts.leads,
+          cls: styles.cardLevantamiento,
+          icon: Inbox,
+          path: '/leads'
+        }
+      : {
+          key: 'levantamiento',
+          title: 'Levantamiento',
+          count: counts.levantamientos,
+          cls: styles.cardLevantamiento,
+          icon: ClipboardList,
+          path: '/levantamientos'
+        },
+    showEquipoCard && {
+      key: 'equipo',
+      title: 'Equipo',
+      count: counts.equipo,
+      cls: styles.cardDiseno,
+      icon: Shield,
+      path: '/admin'
     },
     showDisenoCard && {
       key: 'diseno',

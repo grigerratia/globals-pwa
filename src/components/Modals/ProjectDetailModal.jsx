@@ -992,7 +992,7 @@ export default function ProjectDetailModal({ proyectoId, estados, onClose, onPro
             <div className={styles.phaseWrap}>
               <CustomSelect
                 value={proyecto.estado}
-                options={estados}
+                options={(estados || []).filter((e) => !/ocult/i.test(String(e || '')))}
                 onChange={(val) => handleChange('estado', val)}
               />
 
