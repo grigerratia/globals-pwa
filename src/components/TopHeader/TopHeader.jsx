@@ -12,7 +12,8 @@ import {
   Shield,
   ClipboardList,
   ListChecks,
-  Briefcase
+  Briefcase,
+  Inbox
 } from 'lucide-react';
 import BellNotifications from '../KanbanBoard/BellNotifications';
 import { useAuth } from '../../context/AuthContext';
@@ -23,6 +24,7 @@ import {
   canAccessDashboard,
   canAccessAdminRRHH,
   canAccessCotizador,
+  canAccessLeads,
   canAccessWhatsAppAdmin
 } from '../../config/roles';
 import logo from '../../assets/logo.png';
@@ -47,6 +49,8 @@ export default function TopHeader({ session: sessionProp, currentView }) {
     currentView ||
     (location.pathname.startsWith('/trabajos')
       ? 'trabajos'
+      : location.pathname.startsWith('/leads')
+      ? 'leads'
       : location.pathname.startsWith('/pendientes')
       ? 'pendientes'
       : location.pathname.startsWith('/propuestas')
@@ -68,6 +72,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   const showDashboard = canAccessDashboard(rol);
   const showAdmin = canAccessAdminRRHH(rol);
   const showCotizador = canAccessCotizador(rol);
+  const showLeads = canAccessLeads(rol);
   const showWhatsApp = canAccessWhatsAppAdmin(rol);
   const isActiveUser = rol !== ROLES.PENDIENTE;
 
@@ -100,6 +105,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   const navItems = [
     isActiveUser && { key: 'operaciones', path: '/operaciones', label: 'Inicio', icon: LayoutGrid },
     isActiveUser && { key: 'trabajos', path: '/trabajos', label: 'Trabajos', icon: Briefcase },
+    showLeads && { key: 'leads', path: '/leads', label: 'Leads', icon: Inbox },
     isActiveUser && { key: 'pendientes', path: '/pendientes', label: 'Pendientes', icon: ListChecks },
     isActiveUser && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
     showDashboard && { key: 'dashboard', path: '/dashboard', label: 'Métricas', icon: BarChart2 },

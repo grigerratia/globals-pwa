@@ -245,7 +245,7 @@ export async function convertLevantamientoToProject({
         orden: 0,
         levantamiento_fecha: lev.created_at || nowIso,
         fecha_creacion: nowIso,
-        fecha_ultimo_movimiento: nowIso,
+        fecha_ultima_actualizacion: nowIso,
         archivos: projectArchivos,
         materiales: parsedMats,
         encargados: lev.responsable_id

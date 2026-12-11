@@ -14,6 +14,7 @@ import PropuestasStudio from './components/Propuestas/PropuestasStudio';
 import LevantamientosHub from './components/Levantamientos/LevantamientosHub';
 import PendientesView from './components/Pendientes/PendientesView';
 import TrabajosView from './components/Trabajos/TrabajosView';
+import LeadsView from './components/Leads/LeadsView';
 import WhatsAppAdmin from './components/WhatsAppAdmin';
 import Cotizador from './components/Cotizador/Cotizador';
 import Dashboard from './components/Dashboard/Dashboard';
@@ -140,6 +141,23 @@ export default function App() {
           element={
             <ProtectedRoute>
               <TrabajosView />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/leads"
+          element={
+            <ProtectedRoute
+              allowedRoles={[
+                ROLES.DIRECCION_GENERAL,
+                ROLES.DIRECTOR_COMERCIAL,
+                ROLES.GERENTE_OPERACIONES,
+                ROLES.ASISTENTE_OPERACIONES,
+                ROLES.VENTAS
+              ]}
+            >
+              <LeadsView />
             </ProtectedRoute>
           }
         />

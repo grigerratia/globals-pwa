@@ -92,6 +92,9 @@ export const canAccessDashboard = (rol) => isBoardManager(rol);
 export const canAccessCotizador = (rol) =>
   isBoardManager(rol) || rol === ROLES.VENTAS;
 
+export const canAccessLeads = (rol) =>
+  isBoardManager(rol) || rol === ROLES.VENTAS;
+
 export const canAccessWhatsAppAdmin = (rol) =>
   [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
