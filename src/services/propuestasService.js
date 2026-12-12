@@ -732,6 +732,30 @@ export async function convertPropuestaToProject({
     })
     .eq('id', propuesta.id);
 
+  // Si esta propuesta nació de un Levantamiento, mantener la cadena conectada hasta el Trabajo
+  const originLevId = lev?.levantamiento_id || null;
+  if (originLevId) {
+    await supabase
+      .from('levantamientos')
+      .update({
+        proyecto_id: String(newProject.id),
+        estado: 'en_proyecto',
+        updated_at: nowIso
+      })
+      .eq('id', originLevId)
+      .catch(() => {});
+  } else {
+    await supabase
+      .from('levantamientos')
+      .update({
+        proyecto_id: String(newProject.id),
+        estado: 'en_proyecto',
+        updated_at: nowIso
+      })
+      .eq('propuesta_id', String(propuesta.id))
+      .catch(() => {});
+  }
+
   await supabase.from('propuesta_mensajes').insert([
     {
       propuesta_id: propuesta.id,

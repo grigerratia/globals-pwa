@@ -21,13 +21,22 @@ import {
   DownloadCloud,
   MoreVertical,
   Camera,
-  CheckCircle2
+  CheckCircle2,
+  ClipboardList,
+  Link2,
+  Plus
 } from 'lucide-react';
 import styles from './ProjectDetailModal.module.scss';
 import AssignEmployeeSelect from './AssignEmployeeSelect';
 import CustomSelect from '../CustomSelect/CustomSelect';
 import { isImageFile, prepareImageFile } from '../../utils/safeImageUpload';
 import { uploadMediaFile, deleteMediaItems, getCloudinaryThumbUrl } from '../../services/mediaService';
+import {
+  fetchLevantamientoForProject,
+  fetchUnlinkedLevantamientos,
+  linkLevantamientoToProject
+} from '../../services/levantamientosService';
+import LevantamientoEditorModal from '../Levantamientos/LevantamientoEditorModal';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import ImageLightbox from '../Common/ImageLightbox';
 import { logAudit } from '../../utils/audit';
@@ -142,6 +151,14 @@ export default function ProjectDetailModal({
   const [archiveMotive, setArchiveMotive] = useState('');
   const [cancelMotive, setCancelMotive] = useState('');
 
+  const [linkedLev, setLinkedLev] = useState(null);
+  const [levEditorOpen, setLevEditorOpen] = useState(false);
+  const [showLinkPicker, setShowLinkPicker] = useState(false);
+  const [availableLevs, setAvailableLevs] = useState([]);
+  const [selectedLinkLevId, setSelectedLinkLevId] = useState('');
+  const [linkingLev, setLinkingLev] = useState(false);
+  const [empleadosForLev, setEmpleadosForLev] = useState([]);
+
   const autorEmail = session?.user?.email || 'Usuario';
 
   const flashMsg = (text, type = 'info', duration = 3200) => {
@@ -160,9 +177,10 @@ export default function ProjectDetailModal({
     let mounted = true;
 
     const fetchDatos = async () => {
-      const [proyRes, comRes] = await Promise.all([
+      const [proyRes, comRes, levRes] = await Promise.all([
         supabase.from('proyectos').select('*').eq('id', proyectoId).single(),
-        supabase.from('comentarios').select('*').eq('proyecto_id', proyectoId).order('fecha_creacion', { ascending: false })
+        supabase.from('comentarios').select('*').eq('proyecto_id', proyectoId).order('fecha_creacion', { ascending: false }),
+        fetchLevantamientoForProject(proyectoId).catch(() => null)
       ]);
 
       if (!mounted) return;
@@ -176,6 +194,7 @@ export default function ProjectDetailModal({
       if (!comRes.error && comRes.data) {
         setComentarios(comRes.data);
       }
+      setLinkedLev(levRes || null);
       setCargando(false);
     };
 
@@ -385,6 +404,54 @@ export default function ProjectDetailModal({
     } else {
       setConfirmDelete(false);
       flashMsg(`Error al cancelar: ${error.message}`, 'error', 4500);
+    }
+  };
+
+  const handleOpenLevEditor = async () => {
+    if (empleadosForLev.length === 0) {
+      const { data } = await supabase.rpc('get_empleados');
+      if (data) setEmpleadosForLev(data.filter((e) => !e.rol?.toLowerCase().includes('master')));
+    }
+    setLevEditorOpen(true);
+  };
+
+  const handleToggleLinkPicker = async () => {
+    if (showLinkPicker) {
+      setShowLinkPicker(false);
+      return;
+    }
+    setShowLinkPicker(true);
+    try {
+      const list = await fetchUnlinkedLevantamientos();
+      setAvailableLevs(list);
+    } catch {
+      setAvailableLevs([]);
+    }
+  };
+
+  const handleLinkExistingLev = async () => {
+    const target = availableLevs.find((l) => String(l.id) === String(selectedLinkLevId));
+    if (!target || linkingLev) return;
+    setLinkingLev(true);
+    try {
+      const { levantamiento: updatedLev, proyecto: updatedProj } = await linkLevantamientoToProject({
+        session,
+        lev: target,
+        proyecto
+      });
+      setLinkedLev(updatedLev);
+      if (updatedProj) {
+        setProyecto(updatedProj);
+        proyectoRef.current = updatedProj;
+        onProjectUpdated?.(updatedProj);
+      }
+      setShowLinkPicker(false);
+      setSelectedLinkLevId('');
+      flashMsg('Levantamiento vinculado al trabajo', 'success', 2800);
+    } catch (err) {
+      flashMsg(err?.message || 'No se pudo vincular el levantamiento', 'error', 4000);
+    } finally {
+      setLinkingLev(false);
     }
   };
 
@@ -917,6 +984,81 @@ export default function ProjectDetailModal({
                   />
                 </section>
 
+                <section className={styles.block}>
+                  <div className={styles.blockHeader}>
+                    <h3>Levantamiento técnico</h3>
+                    {linkedLev && (
+                      <button
+                        type="button"
+                        className={styles.editToggleBtn}
+                        onClick={handleOpenLevEditor}
+                      >
+                        <ClipboardList size={14} /> Abrir hoja
+                      </button>
+                    )}
+                  </div>
+
+                  {linkedLev ? (
+                    <div className={styles.levCard} onClick={handleOpenLevEditor}>
+                      <div className={styles.levMetaLine}>
+                        {linkedLev.medidas && <span><strong>Medidas:</strong> {linkedLev.medidas}</span>}
+                        {linkedLev.ubicacion && <span><strong>Ubicación:</strong> {linkedLev.ubicacion}</span>}
+                        {linkedLev.responsable_nombre && <span><strong>Por:</strong> {linkedLev.responsable_nombre}</span>}
+                        {Array.isArray(linkedLev.fotos) && linkedLev.fotos.length > 0 && (
+                          <span>{linkedLev.fotos.length} foto{linkedLev.fotos.length === 1 ? '' : 's'}</span>
+                        )}
+                      </div>
+                      {linkedLev.notas && <p className={styles.levNote}>{linkedLev.notas}</p>}
+                    </div>
+                  ) : (
+                    <div className={styles.levEmptyBox}>
+                      <div className={styles.levActionsRow}>
+                        <button
+                          type="button"
+                          className={styles.levPrimaryAction}
+                          onClick={handleOpenLevEditor}
+                        >
+                          <Plus size={14} /> Crear levantamiento
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.levSecondaryAction}
+                          onClick={handleToggleLinkPicker}
+                        >
+                          <Link2 size={14} /> {showLinkPicker ? 'Cerrar' : 'Vincular existente'}
+                        </button>
+                      </div>
+
+                      {showLinkPicker && (
+                        <div className={styles.levLinkRow}>
+                          <select
+                            value={selectedLinkLevId}
+                            onChange={(e) => setSelectedLinkLevId(e.target.value)}
+                          >
+                            <option value="">
+                              {availableLevs.length === 0
+                                ? 'No hay levantamientos disponibles sin trabajo'
+                                : 'Selecciona un levantamiento...'}
+                            </option>
+                            {availableLevs.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {l.cliente_empresa}{l.tipo_trabajo ? ` · ${l.tipo_trabajo}` : ''}{l.medidas ? ` (${l.medidas})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={handleLinkExistingLev}
+                            disabled={!selectedLinkLevId || linkingLev}
+                          >
+                            {linkingLev ? '...' : 'Vincular'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
                 <section className={`${styles.block} ${styles.mobileOnlySection}`}>
                   <div className={styles.blockHeader}>
                     <h3>Equipo encargado</h3>
@@ -1383,6 +1525,29 @@ export default function ProjectDetailModal({
           title="Tomar foto para el trabajo"
           onCapture={(capturedFile) => handleFileUpload({ target: { files: [capturedFile] } })}
           onClose={() => setShowFileCamera(false)}
+        />
+      )}
+
+      {levEditorOpen && (
+        <LevantamientoEditorModal
+          session={session}
+          profile={authProfile}
+          initialLev={linkedLev}
+          linkedProyecto={proyecto}
+          empleados={empleadosForLev}
+          canConvert={false}
+          canDelete={isManager}
+          onClose={() => setLevEditorOpen(false)}
+          onSaved={(savedLev, updatedProj) => {
+            if (savedLev) setLinkedLev(savedLev);
+            else setLinkedLev(null);
+            if (updatedProj) {
+              setProyecto(updatedProj);
+              proyectoRef.current = updatedProj;
+              onProjectUpdated?.(updatedProj);
+            }
+            flashMsg('Levantamiento actualizado', 'success', 2600);
+          }}
         />
       )}
     </div>

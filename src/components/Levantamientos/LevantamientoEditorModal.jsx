@@ -16,7 +16,8 @@ import {
   saveLevantamiento,
   deleteLevantamiento,
   convertLevantamientoToPropuesta,
-  convertLevantamientoToProject
+  convertLevantamientoToProject,
+  syncLevantamientoPhotosToProject
 } from '../../services/levantamientosService';
 import {
   saveOfflineLevantamiento,
@@ -32,6 +33,7 @@ export default function LevantamientoEditorModal({
   session,
   profile,
   initialLev = null,
+  linkedProyecto = null,
   empleados = [],
   disenadores = [],
   isOnline = true,
@@ -43,11 +45,19 @@ export default function LevantamientoEditorModal({
   const navigate = useNavigate();
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
 
-  const [clienteEmpresa, setClienteEmpresa] = useState(initialLev?.cliente_empresa || '');
-  const [clienteNombre, setClienteNombre] = useState(initialLev?.cliente_nombre || '');
-  const [clienteTelefono, setClienteTelefono] = useState(initialLev?.cliente_telefono || '');
+  const [clienteEmpresa, setClienteEmpresa] = useState(
+    initialLev?.cliente_empresa || linkedProyecto?.cliente_empresa || ''
+  );
+  const [clienteNombre, setClienteNombre] = useState(
+    initialLev?.cliente_nombre || linkedProyecto?.cliente_nombre || ''
+  );
+  const [clienteTelefono, setClienteTelefono] = useState(
+    initialLev?.cliente_telefono || linkedProyecto?.cliente_telefono || ''
+  );
   const [ubicacion, setUbicacion] = useState(initialLev?.ubicacion || '');
-  const [tipoTrabajo, setTipoTrabajo] = useState(initialLev?.tipo_trabajo || '');
+  const [tipoTrabajo, setTipoTrabajo] = useState(
+    initialLev?.tipo_trabajo || linkedProyecto?.titulo || ''
+  );
   const [medidas, setMedidas] = useState(initialLev?.medidas || '');
   const [materialesSugeridos, setMaterialesSugeridos] = useState(initialLev?.materiales_sugeridos || '');
   const [notas, setNotas] = useState(initialLev?.notas || '');
@@ -111,7 +121,10 @@ export default function LevantamientoEditorModal({
       notas: notas.trim() || null,
       responsable_id: responsableId || null,
       responsable_nombre: respName || null,
-      fotos: savedFotos
+      fotos: savedFotos,
+      ...(linkedProyecto?.id
+        ? { proyecto_id: String(linkedProyecto.id), estado: 'en_proyecto' }
+        : {})
     };
   };
 
@@ -161,9 +174,17 @@ export default function LevantamientoEditorModal({
         newFiles
       });
 
+      let updatedProject = null;
+      if (linkedProyecto?.id) {
+        updatedProject = await syncLevantamientoPhotosToProject({
+          lev: saved,
+          proyecto: linkedProyecto
+        });
+      }
+
       setNewFiles([]);
       setSavedFotos(Array.isArray(saved.fotos) ? saved.fotos : []);
-      onSaved?.(saved);
+      onSaved?.(saved, updatedProject);
       if (e) onClose();
       return saved;
     } catch (err) {
@@ -481,48 +502,81 @@ export default function LevantamientoEditorModal({
             )}
           </div>
 
-          {canConvert && isOnline && !isOfflineItem && (
+          {canConvert && !linkedProyecto && isOnline && !isOfflineItem && (
             <div className={styles.convertCard}>
-              <h4>Usar esta hoja directamente en Propuestas o Producción</h4>
-              <div className={styles.convertRow}>
-                <select
-                  value={selectedDisenadorId}
-                  onChange={(e) => setSelectedDisenadorId(e.target.value)}
-                >
-                  <option value="">Enviar a Propuestas (sin asignar o elige diseñador)</option>
-                  {disenadores.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      Asignar a {d.nombre} ({d.cargaActiva ? `${d.cargaActiva} activos` : 'Libre'})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className={styles.btnConvertProp}
-                  onClick={handleSendToPropuesta}
-                  disabled={saving || converting}
-                >
-                  <Palette size={15} />
-                  <span>{converting ? 'Enviando...' : 'Enviar a Propuesta'}</span>
-                </button>
-              </div>
+              <h4>Usar esta hoja en Diseños o Trabajos</h4>
 
-              <div className={styles.convertRow}>
-                <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
-                  <option value="Levantamiento Técnico">Tablero: Levantamiento Técnico</option>
-                  <option value="Diseño y Aprobación">Tablero: Diseño y Aprobación</option>
-                  <option value="Logística y Materiales">Tablero: Logística y Materiales</option>
-                </select>
-                <button
-                  type="button"
-                  className={styles.btnConvertProy}
-                  onClick={handleSendToProject}
-                  disabled={saving || converting}
-                >
-                  <Rocket size={15} />
-                  <span>{converting ? 'Creando...' : 'Crear Proyecto'}</span>
-                </button>
-              </div>
+              {initialLev?.propuesta_id ? (
+                <div className={styles.convertRow}>
+                  <button
+                    type="button"
+                    className={styles.btnConvertProp}
+                    onClick={() => {
+                      onClose();
+                      navigate('/propuestas');
+                    }}
+                  >
+                    <Palette size={15} />
+                    <span>Ya enviada a Diseños · Ver</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.convertRow}>
+                  <select
+                    value={selectedDisenadorId}
+                    onChange={(e) => setSelectedDisenadorId(e.target.value)}
+                  >
+                    <option value="">Enviar a Diseños (sin asignar o elige diseñador)</option>
+                    {disenadores.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Asignar a {d.nombre} ({d.cargaActiva ? `${d.cargaActiva} activos` : 'Libre'})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className={styles.btnConvertProp}
+                    onClick={handleSendToPropuesta}
+                    disabled={saving || converting}
+                  >
+                    <Palette size={15} />
+                    <span>{converting ? 'Enviando...' : 'Enviar a Diseño'}</span>
+                  </button>
+                </div>
+              )}
+
+              {initialLev?.proyecto_id ? (
+                <div className={styles.convertRow}>
+                  <button
+                    type="button"
+                    className={styles.btnConvertProy}
+                    onClick={() => {
+                      onClose();
+                      navigate('/trabajos');
+                    }}
+                  >
+                    <Rocket size={15} />
+                    <span>Vinculada a un Trabajo · Ver en Trabajos</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={styles.convertRow}>
+                  <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
+                    <option value="Levantamiento Técnico">Etapa: Levantamiento Técnico</option>
+                    <option value="Diseño y Aprobación">Etapa: Diseño y Aprobación</option>
+                    <option value="Logística y Materiales">Etapa: Logística y Materiales</option>
+                  </select>
+                  <button
+                    type="button"
+                    className={styles.btnConvertProy}
+                    onClick={handleSendToProject}
+                    disabled={saving || converting}
+                  >
+                    <Rocket size={15} />
+                    <span>{converting ? 'Creando...' : 'Crear Trabajo'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

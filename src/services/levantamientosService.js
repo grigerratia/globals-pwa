@@ -21,6 +21,113 @@ export async function fetchLevantamientos() {
   return data || [];
 }
 
+export async function fetchLevantamientoForProject(proyectoId) {
+  if (!proyectoId) return null;
+  const { data, error } = await supabase
+    .from('levantamientos')
+    .select('*')
+    .eq('proyecto_id', String(proyectoId))
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (error) throw error;
+  return data?.[0] || null;
+}
+
+export async function fetchUnlinkedLevantamientos() {
+  const { data, error } = await supabase
+    .from('levantamientos')
+    .select('id, cliente_empresa, tipo_trabajo, medidas, ubicacion, fotos, materiales_sugeridos, notas, responsable_id, responsable_nombre, created_at, estado, proyecto_id')
+    .is('proyecto_id', null)
+    .neq('estado', 'archivado')
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function syncLevantamientoPhotosToProject({ lev, proyecto }) {
+  if (!lev || !proyecto?.id) return null;
+  const existingArchivos = Array.isArray(proyecto.archivos) ? proyecto.archivos : [];
+  const seen = new Set(existingArchivos.map((a) => a?.url || a?.path).filter(Boolean));
+  const levFotos = Array.isArray(lev.fotos) ? lev.fotos : [];
+  const nowIso = new Date().toISOString();
+
+  const added = [];
+  for (const f of levFotos) {
+    const fileUrl = f?.url || f?.path;
+    if (!fileUrl || !isExternalUrl(fileUrl) || seen.has(fileUrl)) continue;
+    seen.add(fileUrl);
+    const fileName = f.nombre || f.name || 'foto-levantamiento.webp';
+    added.push({
+      name: fileName,
+      nombre: fileName,
+      url: fileUrl,
+      path: fileUrl,
+      public_id: f.public_id || null,
+      resource_type: f.resource_type || 'image',
+      provider: f.provider || 'cloudinary',
+      shared: true,
+      type: f.mime || f.type || 'image/webp',
+      size: f.size || 0,
+      uploaded_at: f.uploaded_at || nowIso
+    });
+  }
+
+  const updates = {
+    levantamiento_fecha: proyecto.levantamiento_fecha || lev.created_at || nowIso,
+    fecha_ultima_actualizacion: nowIso
+  };
+  if (added.length > 0) {
+    updates.archivos = [...existingArchivos, ...added];
+  }
+
+  const { data: updatedProject } = await supabase
+    .from('proyectos')
+    .update(updates)
+    .eq('id', proyecto.id)
+    .select('*')
+    .single();
+
+  return updatedProject || { ...proyecto, ...updates };
+}
+
+export async function linkLevantamientoToProject({ session, lev, proyecto }) {
+  if (!lev?.id || !proyecto?.id) throw new Error('Faltan datos para vincular el levantamiento.');
+  const nowIso = new Date().toISOString();
+
+  const { data: updatedLev, error } = await supabase
+    .from('levantamientos')
+    .update({
+      proyecto_id: String(proyecto.id),
+      estado: 'en_proyecto',
+      updated_at: nowIso
+    })
+    .eq('id', lev.id)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+
+  const updatedProject = await syncLevantamientoPhotosToProject({ lev: updatedLev, proyecto });
+
+  // Si existía un lead apuntando a este levantamiento sin proyecto aún, sincronizarlo también
+  await supabase
+    .from('leads')
+    .update({ proyecto_id: String(proyecto.id), updated_at: nowIso })
+    .eq('levantamiento_id', String(lev.id))
+    .is('proyecto_id', null)
+    .catch(() => {});
+
+  logAudit(session, 'Vinculó Levantamiento a Trabajo', {
+    levantamiento_id: lev.id,
+    proyecto_id: proyecto.id,
+    titulo: proyecto.titulo
+  });
+
+  return { levantamiento: updatedLev, proyecto: updatedProject };
+}
+
 export async function uploadLevantamientoPhoto(levId, file) {
   let fileToUpload = file;
   const isImg = isImageFile(file);
@@ -276,6 +383,14 @@ export async function convertLevantamientoToProject({
       updated_at: new Date().toISOString()
     })
     .eq('id', lev.id);
+
+  // Si un Lead había creado este levantamiento, vincular también el proyecto al Lead
+  await supabase
+    .from('leads')
+    .update({ proyecto_id: String(created.id), updated_at: new Date().toISOString() })
+    .eq('levantamiento_id', String(lev.id))
+    .is('proyecto_id', null)
+    .catch(() => {});
 
   logAudit(session, 'Convirtió Levantamiento en Proyecto', {
     levantamiento_id: lev.id,

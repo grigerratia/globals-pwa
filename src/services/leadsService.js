@@ -1,6 +1,7 @@
 import { supabase } from '../supabase';
 import { logAudit } from '../utils/audit';
 import { createPendiente, dateInputToIso } from './pendientesService';
+import { isExternalUrl } from './mediaService';
 
 export async function fetchLeads() {
   const { data, error } = await supabase
@@ -228,12 +229,61 @@ export async function convertLeadToProject({
     telefono: p.telefono
   }));
 
+  // Si el lead ya tenía un levantamiento creado, traer sus medidas, fotos y vincularlo al nuevo trabajo
+  let linkedLev = null;
+  if (lead.levantamiento_id) {
+    const { data: levRow } = await supabase
+      .from('levantamientos')
+      .select('*')
+      .eq('id', lead.levantamiento_id)
+      .maybeSingle();
+    if (levRow) linkedLev = levRow;
+  }
+
   const nowIso = new Date().toISOString();
   const empresa = (lead.cliente_empresa || 'Particular').trim();
   const rawTitle = (lead.titulo || 'Nuevo Trabajo').trim();
   const titulo = rawTitle.toLowerCase().includes(empresa.toLowerCase())
     ? rawTitle
     : `${rawTitle} - ${empresa}`;
+
+  const notesParts = [];
+  if (lead.notas) notesParts.push(lead.notas.trim());
+  if (linkedLev?.ubicacion) notesParts.push(`Ubicación: ${linkedLev.ubicacion}`);
+  if (linkedLev?.medidas) notesParts.push(`Medidas: ${linkedLev.medidas}`);
+  if (linkedLev?.notas && linkedLev.notas.trim() !== (lead.notas || '').trim()) {
+    notesParts.push(linkedLev.notas.trim());
+  }
+
+  const parsedMats = (linkedLev?.materiales_sugeridos || '')
+    .split(/[,;\n]+/)
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .map((nombre, idx) => ({
+      id: `lev-${Date.now()}-${idx}`,
+      nombre,
+      comprado: false
+    }));
+
+  const sharedArchivos = (Array.isArray(linkedLev?.fotos) ? linkedLev.fotos : [])
+    .filter((f) => isExternalUrl(f?.url || f?.path))
+    .map((f) => {
+      const fileUrl = f.url || f.path;
+      const fileName = f.nombre || f.name || 'foto-levantamiento.webp';
+      return {
+        name: fileName,
+        nombre: fileName,
+        url: fileUrl,
+        path: fileUrl,
+        public_id: f.public_id || null,
+        resource_type: f.resource_type || 'image',
+        provider: f.provider || 'cloudinary',
+        shared: true,
+        type: f.mime || f.type || 'image/webp',
+        size: f.size || 0,
+        uploaded_at: f.uploaded_at || nowIso
+      };
+    });
 
   const { data: created, error } = await supabase
     .from('proyectos')
@@ -243,12 +293,13 @@ export async function convertLeadToProject({
         cliente_empresa: empresa,
         cliente_nombre: lead.cliente_nombre || 'No especificado',
         cliente_telefono: lead.cliente_telefono || '',
-        notas: lead.notas || '',
+        notas: notesParts.join('\n').trim(),
         estado: columnaDestino,
         orden: 0,
-        materiales: [],
-        archivos: [],
+        materiales: parsedMats,
+        archivos: sharedArchivos,
         encargados,
+        levantamiento_fecha: linkedLev ? linkedLev.created_at || nowIso : null,
         fecha_entrega: null,
         fecha_creacion: nowIso,
         fecha_ultima_actualizacion: nowIso
@@ -258,6 +309,18 @@ export async function convertLeadToProject({
     .single();
 
   if (error) throw error;
+
+  if (linkedLev) {
+    await supabase
+      .from('levantamientos')
+      .update({
+        proyecto_id: String(created.id),
+        estado: 'en_proyecto',
+        updated_at: nowIso
+      })
+      .eq('id', linkedLev.id)
+      .catch(() => {});
+  }
 
   const updatedLead = await updateLead(lead.id, {
     proyecto_id: String(created.id)
