@@ -9,8 +9,7 @@ import {
   Briefcase,
   Check,
   Trash2,
-  X,
-  Phone
+  X
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
@@ -26,18 +25,22 @@ import {
 } from '../../services/leadsService';
 import styles from './LeadsView.module.scss';
 
-function formatLeadDate(iso) {
-  if (!iso) return '';
+function formatLeadDateParts(iso) {
+  if (!iso) return { date: '', time: '' };
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('es-VE', {
+  if (isNaN(d.getTime())) return { date: '', time: '' };
+  const date = d.toLocaleDateString('es-VE', {
     day: 'numeric',
     month: 'short',
+    timeZone: 'America/Caracas'
+  });
+  const time = d.toLocaleTimeString('es-VE', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
     timeZone: 'America/Caracas'
   });
+  return { date, time };
 }
 
 function buildWaLink(phone) {
@@ -346,6 +349,7 @@ export default function LeadsView() {
               const waUrl = buildWaLink(lead.cliente_telefono);
               const isBusy = busyId === lead.id;
               const isConfirmDel = confirmDeleteId === lead.id;
+              const { date: leadDate, time: leadTime } = formatLeadDateParts(lead.created_at);
 
               return (
                 <li key={lead.id} className={styles.item}>
@@ -357,8 +361,14 @@ export default function LeadsView() {
                         {lead.cliente_nombre && <span>{lead.cliente_nombre}</span>}
                         {lead.cliente_telefono && (
                           waUrl ? (
-                            <a href={waUrl} target="_blank" rel="noreferrer" className={styles.phoneLink}>
-                              <Phone size={12} />
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={styles.phoneLink}
+                              title="Abrir chat en WhatsApp"
+                            >
+                              <MessageCircle size={13} />
                               {lead.cliente_telefono}
                             </a>
                           ) : (
@@ -367,25 +377,18 @@ export default function LeadsView() {
                         )}
                       </div>
                     </div>
-                    <span className={styles.date}>{formatLeadDate(lead.created_at)}</span>
+                    {(leadDate || leadTime) && (
+                      <div className={styles.dateBlock}>
+                        <span className={styles.dateDay}>{leadDate}</span>
+                        <span className={styles.dateTime}>{leadTime}</span>
+                      </div>
+                    )}
                   </div>
 
                   {lead.notas && <p className={styles.notes}>{lead.notas}</p>}
 
                   <div className={styles.actionsRow}>
                     <div className={styles.convertActions}>
-                      {waUrl && (
-                        <a
-                          href={waUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={styles.actionLink}
-                        >
-                          <MessageCircle size={14} />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
-
                       {!lead.levantamiento_id ? (
                         <button
                           type="button"
