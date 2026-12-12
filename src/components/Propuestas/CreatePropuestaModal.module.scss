@@ -159,6 +159,99 @@
   font-variant-numeric: tabular-nums;
 }
 
+.scheduleRow {
+  display: flex;
+  align-items: stretch;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.datePickerTrigger {
+  position: relative;
+  flex: 1;
+  min-width: 185px;
+  min-height: 46px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 9px;
+  background: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  transition: background 0.14s ease;
+
+  &:hover {
+    background: var(--gold-soft);
+  }
+}
+
+.datePickerIcon {
+  color: var(--gold-luxury);
+  flex-shrink: 0;
+}
+
+.datePlaceholder {
+  font-size: 0.86rem;
+  color: var(--ink-muted);
+}
+
+.stackedDateValue {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.22;
+  gap: 0.1rem;
+}
+
+.stackedDateDay {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.stackedDateTime {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nativeDateInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.urgentBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 46px;
+  padding: 0 1rem;
+  border-radius: 9px;
+  border: none;
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    background: #FEF2F2;
+    color: var(--danger);
+  }
+
+  &.urgentSelected {
+    flex: 1;
+    background: var(--danger);
+    color: #FFFFFF;
+  }
+}
+
 .photoRow {
   display: flex;
   flex-direction: column;

@@ -491,6 +491,7 @@ export default function PendientesView() {
             <input
               type="text"
               className={styles.titleInput}
+              data-title-input="true"
               placeholder="Nueva tarea..."
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
@@ -748,6 +749,7 @@ export default function PendientesView() {
                       <input
                         type="text"
                         className={styles.editTitle}
+                        data-title-input="true"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
                         autoFocus

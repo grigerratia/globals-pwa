@@ -160,11 +160,12 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
     setSavingEdit(true);
     setError('');
     try {
-      const nextPrioridad = editUrgente
-        ? 'urgente'
-        : propuesta.prioridad === 'urgente'
-        ? 'normal'
-        : propuesta.prioridad || 'normal';
+      const nextPrioridad = editUrgente ? 'urgente' : 'normal';
+      const nextFechaLimite = editUrgente
+        ? null
+        : editFecha
+        ? new Date(editFecha).toISOString()
+        : null;
 
       const nextHoja = { ...(propuesta.hoja_levantamiento || {}) };
       if (editMedidas.trim()) nextHoja.medidas = editMedidas.trim();
@@ -178,7 +179,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
           titulo: editTitulo.trim(),
           descripcion: editDesc.trim(),
           prioridad: nextPrioridad,
-          fecha_limite: editFecha ? new Date(editFecha).toISOString() : null,
+          fecha_limite: nextFechaLimite,
           hoja_levantamiento: nextHoja
         },
         auditLabel: 'Editó datos/medidas de propuesta'

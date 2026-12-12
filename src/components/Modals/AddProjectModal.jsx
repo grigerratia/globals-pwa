@@ -50,6 +50,7 @@ export default function AddProjectModal({ columnaEstado, onClose, onAdd }) {
             <input
               type="text"
               className={styles.input}
+              data-title-input="true"
               value={clienteEmpresa}
               onChange={(e) => setClienteEmpresa(e.target.value)}
               placeholder="Cliente o empresa *"
@@ -60,6 +61,7 @@ export default function AddProjectModal({ columnaEstado, onClose, onAdd }) {
             <input
               type="text"
               className={styles.input}
+              data-title-input="true"
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
               placeholder="Título del trabajo (opcional, la IA lo genera)"

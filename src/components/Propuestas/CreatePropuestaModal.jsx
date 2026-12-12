@@ -1,16 +1,25 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Camera, ChevronDown, ChevronUp, Send, FileText, Flame, Calendar, Upload } from 'lucide-react';
 import VoiceNoteRecorder from './VoiceNoteRecorder';
 import { createPropuesta } from '../../services/propuestasService';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import styles from './CreatePropuestaModal.module.scss';
 
-function computePresetDate(daysAhead) {
-  const d = new Date();
-  d.setDate(d.getDate() + daysAhead);
-  d.setHours(17, 0, 0, 0);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function formatSelectedDateParts(localDatetimeStr) {
+  if (!localDatetimeStr) return null;
+  const d = new Date(localDatetimeStr);
+  if (isNaN(d.getTime())) return null;
+  const date = d.toLocaleDateString('es-VE', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+  const time = d.toLocaleTimeString('es-VE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+  return { date, time };
 }
 
 export default function CreatePropuestaModal({ session, disenadores = [], onClose, onCreated }) {
@@ -25,9 +34,9 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
   const [descripcion, setDescripcion] = useState('');
   const [files, setFiles] = useState([]);
 
-  const [datePreset, setDatePreset] = useState('2d');
-  const [customDate, setCustomDate] = useState(() => computePresetDate(2));
+  const [fechaLimite, setFechaLimite] = useState('');
   const [urgente, setUrgente] = useState(false);
+  const dateInputRef = useRef(null);
 
   const [showMore, setShowMore] = useState(false);
   const [clienteContacto, setClienteContacto] = useState('');
@@ -55,11 +64,21 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
     };
   }, [filePreviews]);
 
-  const resolveDeadline = () => {
-    if (datePreset === 'hoy') return computePresetDate(0);
-    if (datePreset === 'manana') return computePresetDate(1);
-    if (datePreset === '2d') return computePresetDate(2);
-    return customDate || null;
+  const selectedDateParts = useMemo(() => formatSelectedDateParts(fechaLimite), [fechaLimite]);
+
+  const openDatePicker = () => {
+    const el = dateInputRef.current;
+    if (!el) return;
+    if (typeof el.showPicker === 'function') {
+      try {
+        el.showPicker();
+        return;
+      } catch {
+        // Fallback focus
+      }
+    }
+    el.focus();
+    el.click();
   };
 
   const handleSubmit = async (e) => {
@@ -95,7 +114,7 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
         descripcion,
         prioridad: urgente ? 'urgente' : 'normal',
         disenador_id: disenadorId || null,
-        fecha_limite: resolveDeadline(),
+        fecha_limite: urgente ? null : (fechaLimite || null),
         hoja_levantamiento: hoja,
         files,
         voiceNote
@@ -127,6 +146,7 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
             <input
               type="text"
               className={styles.input}
+              data-title-input="true"
               value={clienteEmpresa}
               onChange={(e) => setClienteEmpresa(e.target.value)}
               placeholder="Cliente o empresa *"
@@ -136,6 +156,7 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
             <input
               type="text"
               className={styles.input}
+              data-title-input="true"
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
               placeholder="¿Qué diseñamos? (ej: Fachada con corpóreo) *"
@@ -237,52 +258,40 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
               )}
             </div>
 
-            <div className={styles.pillScroll}>
+            <div className={styles.scheduleRow}>
+              {!urgente && (
+                <div className={styles.datePickerTrigger} onClick={openDatePicker}>
+                  <Calendar size={16} className={styles.datePickerIcon} />
+                  {selectedDateParts ? (
+                    <div className={styles.stackedDateValue}>
+                      <span className={styles.stackedDateDay}>{selectedDateParts.date}</span>
+                      <strong className={styles.stackedDateTime}>{selectedDateParts.time}</strong>
+                    </div>
+                  ) : (
+                    <span className={styles.datePlaceholder}>Seleccionar fecha y hora</span>
+                  )}
+                  <input
+                    ref={dateInputRef}
+                    type="datetime-local"
+                    className={styles.nativeDateInput}
+                    value={fechaLimite}
+                    onChange={(e) => setFechaLimite(e.target.value)}
+                    disabled={submitting}
+                    aria-label="Fecha y hora límite"
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
-                className={`${styles.chip} ${datePreset === 'hoy' ? styles.selected : ''}`}
-                onClick={() => setDatePreset('hoy')}
-              >
-                Hoy
-              </button>
-              <button
-                type="button"
-                className={`${styles.chip} ${datePreset === 'manana' ? styles.selected : ''}`}
-                onClick={() => setDatePreset('manana')}
-              >
-                Mañana
-              </button>
-              <button
-                type="button"
-                className={`${styles.chip} ${datePreset === '2d' ? styles.selected : ''}`}
-                onClick={() => setDatePreset('2d')}
-              >
-                En 2 días
-              </button>
-              <button
-                type="button"
-                className={`${styles.chip} ${datePreset === 'custom' ? styles.selected : ''}`}
-                onClick={() => setDatePreset('custom')}
-              >
-                <Calendar size={14} /> Otra
-              </button>
-              <button
-                type="button"
-                className={`${styles.chip} ${urgente ? styles.urgentSelected : ''}`}
+                className={`${styles.urgentBtn} ${urgente ? styles.urgentSelected : ''}`}
                 onClick={() => setUrgente((u) => !u)}
+                disabled={submitting}
               >
-                <Flame size={14} /> Urgente
+                <Flame size={15} />
+                <span>{urgente ? 'Urgente · Carácter de urgencia' : 'Urgente'}</span>
               </button>
             </div>
-
-            {datePreset === 'custom' && (
-              <input
-                type="datetime-local"
-                className={styles.input}
-                value={customDate}
-                onChange={(e) => setCustomDate(e.target.value)}
-              />
-            )}
 
             <button
               type="button"

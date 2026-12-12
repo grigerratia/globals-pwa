@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   Rocket,
   User,
   Clock,
+  Calendar,
   MapPin,
   Phone,
   Ruler,
@@ -27,8 +28,18 @@ import VoiceNoteRecorder from './VoiceNoteRecorder';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import PropuestaChatPane from './PropuestaChatPane';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
-import { getPresetDatetime, formatDatePartsVE } from './usePropuestaRoom';
+import { formatDatePartsVE } from './usePropuestaRoom';
 import styles from './PropuestaDetailModal.module.scss';
+
+function formatLocalDateParts(localStr) {
+  if (!localStr) return null;
+  const d = new Date(localStr);
+  if (isNaN(d.getTime())) return null;
+  return {
+    date: d.toLocaleDateString('es-VE', { day: 'numeric', month: 'short', year: 'numeric' }),
+    time: d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: true })
+  };
+}
 
 export default function RequesterPropuestaModal({
   room,
@@ -95,6 +106,23 @@ export default function RequesterPropuestaModal({
   const [showMenu, setShowMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const editDateRef = useRef(null);
+  const editDateParts = formatLocalDateParts(editFecha);
+
+  const openEditDatePicker = () => {
+    const el = editDateRef.current;
+    if (!el) return;
+    if (typeof el.showPicker === 'function') {
+      try {
+        el.showPicker();
+        return;
+      } catch {
+        // Fallback
+      }
+    }
+    el.focus();
+    el.click();
+  };
 
   const lev = propuesta.hoja_levantamiento || {};
   const refs = Array.isArray(propuesta.archivos_referencia) ? propuesta.archivos_referencia : [];
@@ -332,6 +360,7 @@ export default function RequesterPropuestaModal({
               <form className={styles.editForm} onSubmit={handleSaveEdit}>
                 <input
                   type="text"
+                  data-title-input="true"
                   value={editEmpresa}
                   onChange={(e) => setEditEmpresa(e.target.value)}
                   placeholder="Cliente / Empresa"
@@ -339,6 +368,7 @@ export default function RequesterPropuestaModal({
                 />
                 <input
                   type="text"
+                  data-title-input="true"
                   value={editTitulo}
                   onChange={(e) => setEditTitulo(e.target.value)}
                   placeholder="Trabajo a diseñar"
@@ -358,30 +388,39 @@ export default function RequesterPropuestaModal({
                   placeholder="Indicaciones o notas..."
                   disabled={savingEdit}
                 />
-                <div className={styles.editChipsRow}>
-                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(0))}>
-                    Hoy
-                  </button>
-                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(1))}>
-                    Mañana
-                  </button>
-                  <button type="button" className={styles.editChip} onClick={() => setEditFecha(getPresetDatetime(2))}>
-                    En 2 días
-                  </button>
+                <div className={styles.editScheduleRow}>
+                  {!editUrgente && (
+                    <div className={styles.editDatePicker} onClick={openEditDatePicker}>
+                      <Calendar size={15} />
+                      {editDateParts ? (
+                        <div className={styles.editDateStacked}>
+                          <span>{editDateParts.date}</span>
+                          <strong>{editDateParts.time}</strong>
+                        </div>
+                      ) : (
+                        <span className={styles.editDatePlaceholder}>Seleccionar fecha y hora</span>
+                      )}
+                      <input
+                        ref={editDateRef}
+                        type="datetime-local"
+                        className={styles.editNativeDate}
+                        value={editFecha}
+                        onChange={(e) => setEditFecha(e.target.value)}
+                        disabled={savingEdit}
+                        aria-label="Fecha y hora límite"
+                      />
+                    </div>
+                  )}
                   <button
                     type="button"
-                    className={`${styles.editChip} ${editUrgente ? styles.urgentActive : ''}`}
+                    className={`${styles.editUrgentBtn} ${editUrgente ? styles.urgentActive : ''}`}
                     onClick={() => setEditUrgente((u) => !u)}
+                    disabled={savingEdit}
                   >
-                    <Flame size={13} /> Urgente
+                    <Flame size={14} />
+                    <span>{editUrgente ? 'Urgente · Carácter de urgencia' : 'Urgente'}</span>
                   </button>
                 </div>
-                <input
-                  type="datetime-local"
-                  value={editFecha}
-                  onChange={(e) => setEditFecha(e.target.value)}
-                  disabled={savingEdit}
-                />
                 <div className={styles.uploadActions}>
                   <button type="button" className={styles.btnGhost} onClick={() => setIsEditing(false)} disabled={savingEdit}>
                     Cancelar

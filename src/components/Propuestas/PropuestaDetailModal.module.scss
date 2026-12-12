@@ -401,27 +401,87 @@
   }
 }
 
-.editChipsRow {
+.editScheduleRow {
   display: flex;
+  align-items: stretch;
+  gap: 0.55rem;
   flex-wrap: wrap;
-  gap: 0.4rem;
 }
 
-.editChip {
+.editDatePicker {
+  position: relative;
+  flex: 1;
+  min-width: 175px;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+
+  svg { color: var(--gold-luxury); flex-shrink: 0; }
+}
+
+.editDatePlaceholder {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+.editDateStacked {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  gap: 0.08rem;
+
+  span {
+    font-size: 0.76rem;
+    color: var(--ink-secondary);
+  }
+
+  strong {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ink-primary);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.editNativeDate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.editUrgentBtn {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.32rem 0.68rem;
-  border-radius: 7px;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border-radius: 8px;
   border: none;
   background: var(--bg-surface);
   color: var(--ink-secondary);
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.83rem;
+  font-weight: 600;
   cursor: pointer;
 
-  &:hover { color: var(--ink-primary); }
-  &.urgentActive { background: var(--danger); color: #FFFFFF; }
+  &:hover:not(:disabled) {
+    background: #FEF2F2;
+    color: var(--danger);
+  }
+
+  &.urgentActive {
+    flex: 1;
+    background: var(--danger);
+    color: #FFFFFF;
+  }
 }
 
 .refsRow {

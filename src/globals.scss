@@ -27,6 +27,16 @@ h1, h2, h3, h4 {
   font-weight: 700 !important;
 }
 
+[data-title-input="true"] {
+  text-transform: uppercase !important;
+  font-weight: 700 !important;
+
+  &::placeholder {
+    text-transform: none !important;
+    font-weight: 400 !important;
+  }
+}
+
 html, body {
   background-color: #f8fafc;
   background-image: 

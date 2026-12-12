@@ -341,6 +341,7 @@ export default function LevantamientoEditorModal({
               <label>Cliente / Empresa *</label>
               <input
                 type="text"
+                data-title-input="true"
                 value={clienteEmpresa}
                 onChange={(e) => setClienteEmpresa(e.target.value)}
                 placeholder="Ej. Ferretería Central"
@@ -352,6 +353,7 @@ export default function LevantamientoEditorModal({
               <label>Tipo de trabajo / pieza</label>
               <input
                 type="text"
+                data-title-input="true"
                 value={tipoTrabajo}
                 onChange={(e) => setTipoTrabajo(e.target.value)}
                 placeholder="Ej. Corpóreo iluminado / Valla"

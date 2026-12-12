@@ -296,6 +296,7 @@ export default function LeadsView() {
             <div className={styles.formGrid}>
               <input
                 type="text"
+                data-title-input="true"
                 placeholder="Trabajo solicitado *"
                 value={formTitulo}
                 onChange={(e) => setFormTitulo(e.target.value)}

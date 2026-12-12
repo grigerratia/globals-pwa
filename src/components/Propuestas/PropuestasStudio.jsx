@@ -18,7 +18,12 @@ import { fetchPropuestasData, PROPUESTA_ESTADOS } from '../../services/propuesta
 import { matchesFuzzy } from '../../utils/fuzzySearch';
 import styles from './PropuestasStudio.module.scss';
 
-function formatStackedDate(fechaLimite, createdAt, estado) {
+function formatStackedDate(fechaLimite, createdAt, estado, prioridad) {
+  const closed = ['aprobado_interno', 'presentado_cliente', 'convertido_proyecto', 'rechazado_cliente'].includes(estado);
+  if (prioridad === 'urgente' && !fechaLimite && !closed) {
+    return { top: 'URGENTE', bottom: 'Prioritario', variant: 'overdue' };
+  }
+
   const targetIso = fechaLimite || createdAt;
   if (!targetIso) return null;
 
@@ -26,7 +31,6 @@ function formatStackedDate(fechaLimite, createdAt, estado) {
   if (isNaN(d.getTime())) return null;
 
   const isDeadline = Boolean(fechaLimite);
-  const closed = ['aprobado_interno', 'presentado_cliente', 'convertido_proyecto', 'rechazado_cliente'].includes(estado);
   const now = new Date();
   const diffHours = (d.getTime() - now.getTime()) / (1000 * 60 * 60);
 
@@ -247,7 +251,7 @@ export default function PropuestasStudio() {
           <div className={styles.grid}>
             {filteredPropuestas.map((prop) => {
               const est = PROPUESTA_ESTADOS[prop.estado] || PROPUESTA_ESTADOS.en_diseno;
-              const dateInfo = formatStackedDate(prop.fecha_limite, prop.created_at, prop.estado);
+              const dateInfo = formatStackedDate(prop.fecha_limite, prop.created_at, prop.estado, prop.prioridad);
               const filesCount = Array.isArray(prop.archivos_referencia) ? prop.archivos_referencia.length : 0;
 
               return (
