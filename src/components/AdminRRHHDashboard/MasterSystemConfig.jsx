@@ -165,24 +165,32 @@ export default function MasterSystemConfig() {
     ? [
         {
           label: 'Gemini API',
-          ok: services.geminiKeys > 0,
+          state: services.geminiKeys > 0 ? 'ok' : 'off',
           detail: services.geminiKeys > 0 ? `${services.geminiKeys} clave(s)` : 'Sin clave'
         },
-        { label: 'Cohere', ok: services.cohere, detail: services.cohere ? 'Activa' : 'Sin clave' },
-        { label: 'Groq', ok: services.groq, detail: services.groq ? 'Activa' : 'Sin clave' },
+        {
+          label: 'Cohere',
+          state: services.cohere ? 'ok' : 'optional',
+          detail: services.cohere ? 'Respaldo activo' : 'Opcional (sin clave)'
+        },
+        {
+          label: 'Groq',
+          state: services.groq ? 'ok' : 'optional',
+          detail: services.groq ? 'Respaldo activo' : 'Opcional (sin clave)'
+        },
         {
           label: 'Cloudinary',
-          ok: services.cloudinary,
+          state: services.cloudinary ? 'ok' : 'off',
           detail: services.cloudinary ? 'Configurado' : 'Pendiente'
         },
         {
           label: 'Firebase Push',
-          ok: services.firebasePush,
+          state: services.firebasePush ? 'ok' : 'off',
           detail: services.firebasePush ? 'Activo' : 'Sin credenciales'
         },
         {
           label: 'WhatsApp',
-          ok: services.whatsapp,
+          state: services.whatsapp ? 'ok' : 'off',
           detail: services.whatsapp ? 'Conectado' : 'Desconectado'
         }
       ]
@@ -198,7 +206,15 @@ export default function MasterSystemConfig() {
           <div className={styles.servicesGrid}>
             {serviceItems.map((svc) => (
               <div key={svc.label} className={styles.serviceItem}>
-                <span className={`${styles.dot} ${svc.ok ? styles.dotOk : styles.dotOff}`} />
+                <span
+                  className={`${styles.dot} ${
+                    svc.state === 'ok'
+                      ? styles.dotOk
+                      : svc.state === 'optional'
+                        ? styles.dotOptional
+                        : styles.dotOff
+                  }`}
+                />
                 <div className={styles.serviceText}>
                   <strong>{svc.label}</strong>
                   <span>{svc.detail}</span>

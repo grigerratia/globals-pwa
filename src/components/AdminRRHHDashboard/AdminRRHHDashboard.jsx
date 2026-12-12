@@ -66,6 +66,7 @@ export default function AdminRRHHDashboard({ session }) {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('compras');
   const [finanzasFilter, setFinanzasFilter] = useState('por_aprobar');
+  const [finanzasSearch, setFinanzasSearch] = useState('');
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newUserData, setNewUserData] = useState({
@@ -213,10 +214,22 @@ export default function AdminRRHHDashboard({ session }) {
   );
 
   const finanzasList = useMemo(() => {
-    if (finanzasFilter === 'aprobados') return proyectosAprobados;
-    if (finanzasFilter === 'por_cobrar') return proyectosPorCobrar;
-    return proyectosPorAprobar;
-  }, [finanzasFilter, proyectosAprobados, proyectosPorCobrar, proyectosPorAprobar]);
+    const base =
+      finanzasFilter === 'aprobados'
+        ? proyectosAprobados
+        : finanzasFilter === 'por_cobrar'
+          ? proyectosPorCobrar
+          : proyectosPorAprobar;
+    const q = norm(finanzasSearch);
+    if (!q) return base;
+    return base.filter(
+      (p) =>
+        norm(p.titulo).includes(q) ||
+        norm(p.cliente_empresa).includes(q) ||
+        norm(p.cliente_nombre).includes(q) ||
+        norm(p.estado).includes(q)
+    );
+  }, [finanzasFilter, finanzasSearch, proyectosAprobados, proyectosPorCobrar, proyectosPorAprobar]);
 
   const pendientes = useMemo(
     () => empleados.filter((e) => !e.activo || e.rol === ROLES.PENDIENTE),
@@ -748,6 +761,18 @@ export default function AdminRRHHDashboard({ session }) {
                   Por cobrar ({proyectosPorCobrar.length})
                 </button>
               </div>
+
+              {proyectos.length > 5 && (
+                <div className={styles.finanzasSearchBox}>
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    placeholder="Buscar trabajo o cliente..."
+                    value={finanzasSearch}
+                    onChange={(e) => setFinanzasSearch(e.target.value)}
+                  />
+                </div>
+              )}
 
               {finanzasList.length === 0 ? (
                 <p className={styles.empty}>Sin trabajos en esta vista.</p>
