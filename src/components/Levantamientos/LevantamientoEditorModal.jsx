@@ -10,11 +10,13 @@ import {
   Trash2,
   Palette,
   Rocket,
-  WifiOff
+  WifiOff,
+  MessageCircle
 } from 'lucide-react';
 import {
   saveLevantamiento,
   deleteLevantamiento,
+  deleteRemovedLevantamientoPhotos,
   convertLevantamientoToPropuesta,
   convertLevantamientoToProject,
   syncLevantamientoPhotosToProject
@@ -66,15 +68,17 @@ export default function LevantamientoEditorModal({
   );
 
   const [savedFotos, setSavedFotos] = useState(Array.isArray(initialLev?.fotos) ? initialLev.fotos : []);
+  const [removedFotos, setRemovedFotos] = useState([]);
   const [offlinePendingFiles] = useState(Array.isArray(initialLev?.pendingFiles) ? initialLev.pendingFiles : []);
   const [newFiles, setNewFiles] = useState([]);
   const [showCamera, setShowCamera] = useState(false);
 
   const [selectedDisenadorId, setSelectedDisenadorId] = useState('');
-  const [columnaDestino, setColumnaDestino] = useState('Levantamiento Técnico');
+  const [columnaDestino, setColumnaDestino] = useState('Logística y Materiales');
 
   const [saving, setSaving] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
@@ -173,6 +177,11 @@ export default function LevantamientoEditorModal({
         payload,
         newFiles
       });
+
+      if (removedFotos.length > 0) {
+        await deleteRemovedLevantamientoPhotos(removedFotos, initialLev);
+        setRemovedFotos([]);
+      }
 
       let updatedProject = null;
       if (linkedProyecto?.id) {
@@ -304,7 +313,6 @@ export default function LevantamientoEditorModal({
 
   const handleDelete = async () => {
     if (!initialLev?.id) return;
-    if (!window.confirm(`¿Eliminar la hoja de levantamiento de "${initialLev.cliente_empresa}"?`)) return;
     setSaving(true);
     try {
       if (isOfflineItem) {
@@ -312,13 +320,22 @@ export default function LevantamientoEditorModal({
       } else {
         await deleteLevantamiento({ session, lev: initialLev });
       }
-      onSaved?.();
+      onSaved?.(null);
       onClose();
     } catch (err) {
       setError(err.message || 'No se pudo eliminar.');
       setSaving(false);
+      setConfirmDelete(false);
     }
   };
+
+  const waDigits = (() => {
+    let d = String(clienteTelefono || '').replace(/[^0-9]/g, '');
+    if (!d) return '';
+    if (d.startsWith('0') && d.length === 11) d = `58${d.slice(1)}`;
+    else if (d.length === 10 && d.startsWith('4')) d = `58${d}`;
+    return d;
+  })();
 
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -332,9 +349,26 @@ export default function LevantamientoEditorModal({
               </button>
             )}
             {initialLev && (canDelete || isOfflineItem) && (
-              <button type="button" className={`${styles.iconBtn} ${styles.danger}`} onClick={handleDelete} title="Eliminar">
-                <Trash2 size={17} />
-              </button>
+              confirmDelete ? (
+                <div className={styles.inlineConfirm}>
+                  <span>¿Eliminar?</span>
+                  <button type="button" className={styles.confirmYes} onClick={handleDelete} disabled={saving}>
+                    Sí
+                  </button>
+                  <button type="button" className={styles.confirmNo} onClick={() => setConfirmDelete(false)}>
+                    No
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className={`${styles.iconBtn} ${styles.danger}`}
+                  onClick={() => setConfirmDelete(true)}
+                  title="Eliminar"
+                >
+                  <Trash2 size={17} />
+                </button>
+              )
             )}
             <button type="button" className={styles.iconBtn} onClick={onClose} aria-label="Cerrar">
               <X size={19} />
@@ -412,7 +446,19 @@ export default function LevantamientoEditorModal({
             </div>
 
             <div className={styles.field}>
-              <label>Teléfono</label>
+              <label className={styles.labelWithLink}>
+                <span>Teléfono</span>
+                {waDigits && (
+                  <a
+                    href={`https://wa.me/${waDigits}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={styles.waInlineLink}
+                  >
+                    <MessageCircle size={12} /> WhatsApp
+                  </a>
+                )}
+              </label>
               <input
                 type="tel"
                 value={clienteTelefono}
@@ -480,7 +526,20 @@ export default function LevantamientoEditorModal({
             {(savedFotos.length > 0 || offlinePreviews.length > 0 || filePreviews.length > 0) && (
               <div className={styles.thumbs}>
                 {savedFotos.map((f, idx) => (
-                  <SignedAttachment key={`saved-${idx}`} file={f} compact />
+                  <div key={`saved-${idx}`} className={styles.savedThumbWrap}>
+                    <SignedAttachment file={f} compact />
+                    <button
+                      type="button"
+                      className={styles.removeSavedBtn}
+                      title="Quitar foto"
+                      onClick={() => {
+                        setRemovedFotos((prev) => [...prev, f]);
+                        setSavedFotos((prev) => prev.filter((_, i) => i !== idx));
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 ))}
                 {offlinePreviews.map((item, idx) => (
                   <div key={`off-${idx}`} className={styles.pendingThumb} title="Guardada en dispositivo (pendiente de subir)">

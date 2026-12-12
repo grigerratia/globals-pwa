@@ -49,14 +49,14 @@ export async function saveOfflineLevantamiento({
     let f = rawFile;
     if (isImageFile(rawFile)) {
       try {
-        f = await prepareImageFile(rawFile, { maxSizeMB: 0.65, maxWidthOrHeight: 1600 });
+        f = await prepareImageFile(rawFile, { maxSizeMB: 0.25, maxWidthOrHeight: 1280, quality: 0.72 });
       } catch {
         f = rawFile;
       }
     }
     preparedFiles.push({
-      name: rawFile.name || f.name || `foto-${Date.now()}.jpg`,
-      type: f.type || rawFile.type || 'image/jpeg',
+      name: f.name || rawFile.name || `foto-${Date.now()}.webp`,
+      type: f.type || rawFile.type || 'image/webp',
       blob: f
     });
   }
@@ -188,7 +188,9 @@ export async function syncPendingLevantamientos(session, saveOnlineFn) {
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
           });
-        } catch {}
+        } catch {
+          // Ignorar fallo secundario en IndexedDB
+        }
       }
     }
 
@@ -207,7 +209,9 @@ export async function syncPendingLevantamientos(session, saveOnlineFn) {
 export function cacheOnlineLevantamientos(items) {
   try {
     localStorage.setItem(CACHE_LEVS_KEY, JSON.stringify((items || []).slice(0, 80)));
-  } catch {}
+  } catch {
+    // Cuota de localStorage llena o bloqueada
+  }
 }
 
 export function getCachedOnlineLevantamientos() {
@@ -222,7 +226,9 @@ export function getCachedOnlineLevantamientos() {
 export function cacheEmpleados(list) {
   try {
     localStorage.setItem(CACHE_EMPS_KEY, JSON.stringify(list || []));
-  } catch {}
+  } catch {
+    // Cuota de localStorage llena o bloqueada
+  }
 }
 
 export function getCachedEmpleados() {

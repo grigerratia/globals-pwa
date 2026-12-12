@@ -30,8 +30,26 @@ import {
   cacheEmpleados,
   getCachedEmpleados
 } from '../../utils/offlineLevantamientos';
-import { formatDateVE } from '../../utils/kanbanRules';
 import styles from './LevantamientosHub.module.scss';
+
+function formatStackedDate(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  return {
+    day: d.toLocaleDateString('es-VE', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'America/Caracas'
+    }),
+    time: d.toLocaleTimeString('es-VE', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'America/Caracas'
+    })
+  };
+}
 
 export default function LevantamientosHub() {
   const { session, profile, isOnline } = useAuth();
@@ -55,14 +73,10 @@ export default function LevantamientosHub() {
     setOfflineItems(pending.map(mapOfflineToCardItem));
   }, []);
 
-  const loadData = useCallback(async (silent = false) => {
+  const refreshData = useCallback(async () => {
     try {
-      if (!silent) setLoading(true);
       await loadOffline();
-
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return;
-      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
       const [levData, propBundle] = await Promise.all([
         fetchLevantamientos(),
@@ -82,15 +96,18 @@ export default function LevantamientosHub() {
       }
     } catch (err) {
       console.warn('[Levantamientos] Usando caché local:', err.message);
-    } finally {
-      if (!silent) setLoading(false);
     }
   }, [loadOffline]);
 
   useEffect(() => {
-    loadData(false);
+    let active = true;
 
-    const onSynced = () => loadData(true);
+    (async () => {
+      await refreshData();
+      if (active) setLoading(false);
+    })();
+
+    const onSynced = () => refreshData();
     const onQueue = () => loadOffline();
     window.addEventListener('globals:levantamientos-synced', onSynced);
     window.addEventListener('globals:offline-queue-changed', onQueue);
@@ -98,30 +115,57 @@ export default function LevantamientosHub() {
     let channel = null;
     if (isOnline) {
       channel = supabase
-        .channel('levantamientos_hub_realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => loadData(true))
+        .channel(`levantamientos_hub_${Date.now()}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'levantamientos' }, () => refreshData())
         .subscribe();
     }
 
     return () => {
+      active = false;
       window.removeEventListener('globals:levantamientos-synced', onSynced);
       window.removeEventListener('globals:offline-queue-changed', onQueue);
       if (channel) supabase.removeChannel(channel);
     };
-  }, [loadData, loadOffline, isOnline]);
+  }, [refreshData, loadOffline, isOnline]);
 
   const handleManualSync = async () => {
     if (!isOnline || syncing) return;
     setSyncing(true);
     try {
       await syncPendingLevantamientos(session, saveLevantamiento);
-      await loadData(true);
+      await refreshData();
     } finally {
       setSyncing(false);
     }
   };
 
-  const items = useMemo(() => [...offlineItems, ...onlineItems], [offlineItems, onlineItems]);
+  // Deduplicar: si una hoja online se editó sin internet, mostrar solo la versión pendiente offline
+  const items = useMemo(() => {
+    const overriddenIds = new Set(
+      offlineItems.map((o) => o.existingId).filter(Boolean).map(String)
+    );
+    const dedupedOnline = onlineItems.filter((item) => !overriddenIds.has(String(item.id)));
+    return [...offlineItems, ...dedupedOnline];
+  }, [offlineItems, onlineItems]);
+
+  const counts = useMemo(() => {
+    let pendiente = 0;
+    let en_propuesta = 0;
+    let en_proyecto = 0;
+    for (const item of items) {
+      if (item.isOfflinePending) continue;
+      if (item.estado === 'en_propuesta') en_propuesta++;
+      else if (item.estado === 'en_proyecto') en_proyecto++;
+      else if (item.estado !== 'archivado') pendiente++;
+    }
+    return {
+      todos: items.length,
+      offline: offlineItems.length,
+      pendiente,
+      en_propuesta,
+      en_proyecto
+    };
+  }, [items, offlineItems.length]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -136,6 +180,7 @@ export default function LevantamientosHub() {
         item.ubicacion,
         item.medidas,
         item.responsable_nombre,
+        item.materiales_sugeridos,
         item.notas
       ]
         .filter(Boolean)
@@ -150,97 +195,101 @@ export default function LevantamientosHub() {
       <TopHeader session={session} currentView="levantamientos" />
 
       <main className={styles.main}>
-        <div className={styles.topBar}>
-          <h1>
-            <ClipboardList size={22} />
-            <span>Hojas de Levantamiento</span>
-          </h1>
+        <header className={styles.header}>
+          <div className={styles.topBar}>
+            <h1>Levantamientos</h1>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {offlineItems.length > 0 && isOnline && (
-              <button type="button" className={styles.btnGhost} onClick={handleManualSync} disabled={syncing}>
-                <CloudUpload size={15} />
-                <span>{syncing ? 'Subiendo...' : `Subir pendientes (${offlineItems.length})`}</span>
+            <div className={styles.topActions}>
+              {offlineItems.length > 0 && isOnline && (
+                <button type="button" className={styles.syncBtn} onClick={handleManualSync} disabled={syncing}>
+                  <CloudUpload size={15} />
+                  <span>{syncing ? 'Subiendo...' : `Subir pendientes (${offlineItems.length})`}</span>
+                </button>
+              )}
+
+              <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
+                <Plus size={16} />
+                <span>Nuevo levantamiento</span>
               </button>
-            )}
-
-            <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
-              <Plus size={17} />
-              <span>Nuevo levantamiento</span>
-            </button>
-          </div>
-        </div>
-
-        <div className={styles.toolbar}>
-          <div className={styles.searchWrap}>
-            <Search size={16} />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por cliente, medidas, ubicación o responsable..."
-            />
+            </div>
           </div>
 
-          <div className={styles.filterRow}>
-            {[
-              { key: 'todos', label: `Todos (${items.length})` },
-              ...(offlineItems.length > 0 ? [{ key: 'offline', label: `Por subir (${offlineItems.length})` }] : []),
-              { key: 'pendiente', label: 'Disponibles' },
-              { key: 'en_propuesta', label: 'En propuesta' },
-              { key: 'en_proyecto', label: 'En proyecto' }
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                className={`${styles.filterBtn} ${statusFilter === tab.key ? styles.active : ''}`}
-                onClick={() => setStatusFilter(tab.key)}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className={styles.toolbar}>
+            <nav className={styles.filterRow} aria-label="Filtrar levantamientos">
+              {[
+                { key: 'todos', label: 'Todos', count: counts.todos },
+                ...(counts.offline > 0 ? [{ key: 'offline', label: 'Por subir', count: counts.offline }] : []),
+                { key: 'pendiente', label: 'Disponibles', count: counts.pendiente },
+                { key: 'en_propuesta', label: 'En diseño', count: counts.en_propuesta },
+                { key: 'en_proyecto', label: 'En trabajo', count: counts.en_proyecto }
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`${styles.filterBtn} ${statusFilter === tab.key ? styles.active : ''}`}
+                  onClick={() => setStatusFilter(tab.key)}
+                >
+                  <span>{tab.label}</span>
+                  <span className={styles.tabCount}>{tab.count}</span>
+                </button>
+              ))}
+            </nav>
+
+            <label className={styles.searchWrap}>
+              <Search size={15} />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar cliente, medidas, ubicación..."
+              />
+            </label>
           </div>
-        </div>
+        </header>
 
         {loading && items.length === 0 ? (
           <div className={styles.emptyState}>
-            <p>Cargando hojas de levantamiento...</p>
+            <p>Cargando levantamientos...</p>
           </div>
         ) : filtered.length === 0 ? (
           <div className={styles.emptyState}>
-            <ClipboardList size={34} />
+            <ClipboardList size={30} />
             <p>
               {search
-                ? 'No hay hojas que coincidan con tu búsqueda.'
-                : 'Aún no hay hojas de levantamiento. Crea la primera (funciona incluso sin internet).'}
+                ? 'Sin resultados para esta búsqueda.'
+                : 'Sin levantamientos en esta vista. Funciona incluso sin internet.'}
             </p>
           </div>
         ) : (
           <div className={styles.grid}>
             {filtered.map((lev) => {
               const est = lev.isOfflinePending
-                ? { label: 'Por subir (Offline)', color: '#C46F00', bg: '#FFF7EB' }
+                ? { label: 'Por subir', color: '#C46F00' }
                 : LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
               const fotosCount =
                 (Array.isArray(lev.fotos) ? lev.fotos.length : 0) +
                 (Array.isArray(lev.pendingFiles) ? lev.pendingFiles.length : 0);
+              const dateInfo = formatStackedDate(lev.created_at);
 
               return (
                 <article
                   key={lev.id}
-                  className={styles.card}
-                  style={lev.isOfflinePending ? { borderStyle: 'dashed', borderColor: 'var(--gold-luxury)' } : undefined}
+                  className={`${styles.card} ${lev.isOfflinePending ? styles.offlineCard : ''}`}
                   onClick={() => setSelectedLev(lev)}
                 >
                   <div className={styles.cardHead}>
-                    <h3>{lev.cliente_empresa}</h3>
-                    <span className={styles.statusPill} style={{ color: est.color, backgroundColor: est.bg }}>
-                      {lev.isOfflinePending && <WifiOff size={11} style={{ marginRight: 4, verticalAlign: '-1px' }} />}
-                      {est.label}
-                    </span>
-                  </div>
+                    <div className={styles.cardTitleBlock}>
+                      <h3>{lev.cliente_empresa}</h3>
+                      {lev.tipo_trabajo && <p className={styles.workTitle}>{lev.tipo_trabajo}</p>}
+                    </div>
 
-                  {lev.tipo_trabajo && <p className={styles.workTitle}>{lev.tipo_trabajo}</p>}
+                    {dateInfo && (
+                      <div className={styles.dateBlock}>
+                        <span className={styles.dateTop}>{dateInfo.day}</span>
+                        <span className={styles.dateBottom}>{dateInfo.time}</span>
+                      </div>
+                    )}
+                  </div>
 
                   <div className={styles.chips}>
                     {lev.medidas && (
@@ -261,11 +310,14 @@ export default function LevantamientosHub() {
                   </div>
 
                   <div className={styles.cardFoot}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <User size={12} color="var(--gold-luxury)" />
+                    <span className={styles.respText}>
+                      <User size={12} />
                       {lev.responsable_nombre || 'Sin responsable'}
                     </span>
-                    <span>{lev.created_at ? formatDateVE(lev.created_at) : ''}</span>
+                    <span className={styles.statusText} style={{ color: est.color }}>
+                      {lev.isOfflinePending && <WifiOff size={11} />}
+                      {est.label}
+                    </span>
                   </div>
                 </article>
               );
@@ -293,7 +345,7 @@ export default function LevantamientosHub() {
             setCreatingNew(false);
             setSelectedLev(null);
           }}
-          onSaved={() => loadData(true)}
+          onSaved={() => refreshData()}
         />
       )}
     </div>

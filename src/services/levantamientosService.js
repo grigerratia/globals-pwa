@@ -6,8 +6,8 @@ import { logAudit } from '../utils/audit';
 
 export const LEVANTAMIENTO_ESTADOS = {
   pendiente: { label: 'Disponible', color: '#C46F00', bg: '#FFF7EB' },
-  en_propuesta: { label: 'En propuesta', color: '#5856D6', bg: '#EEF0FF' },
-  en_proyecto: { label: 'En proyecto', color: '#1E874B', bg: '#EDF9F2' },
+  en_propuesta: { label: 'En diseño', color: '#5856D6', bg: '#EEF0FF' },
+  en_proyecto: { label: 'En trabajo', color: '#1E874B', bg: '#EDF9F2' },
   archivado: { label: 'Archivado', color: '#6E7885', bg: '#F4F5F7' }
 };
 
@@ -294,15 +294,50 @@ export async function convertLevantamientoToPropuesta({ session, lev, disenadorI
   return created;
 }
 
+export async function deleteRemovedLevantamientoPhotos(removedPhotos = [], lev = null) {
+  if (!Array.isArray(removedPhotos) || removedPhotos.length === 0) return;
+  // Si el levantamiento está vinculado a una propuesta o trabajo, conservar el archivo en Cloudinary por seguridad
+  if (lev?.propuesta_id || lev?.proyecto_id) return;
+  try {
+    await deleteMediaItems(removedPhotos, PROPUESTA_BUCKET);
+  } catch (err) {
+    console.warn('[Levantamientos] No se pudieron limpiar fotos eliminadas:', err?.message);
+  }
+}
+
 export async function convertLevantamientoToProject({
   session,
   lev,
-  columnaDestino = 'Levantamiento Técnico'
+  columnaDestino = 'Logística y Materiales'
 }) {
+  const { data: opsProfiles } = await supabase
+    .from('profiles')
+    .select('id, nombre, email, rol, cargo, telefono')
+    .eq('activo', true)
+    .in('rol', ['director_comercial', 'gerente_operaciones', 'asistente_operaciones']);
+
+  const encargados = (opsProfiles || []).map((p) => ({
+    id: p.id,
+    user_id: p.id,
+    nombre: p.nombre,
+    rol: p.cargo,
+    email: p.email,
+    telefono: p.telefono
+  }));
+
+  if (lev.responsable_id && !encargados.some((e) => (e.user_id || e.id) === lev.responsable_id)) {
+    encargados.push({
+      user_id: lev.responsable_id,
+      id: lev.responsable_id,
+      nombre: lev.responsable_nombre || 'Responsable',
+      rol: 'Levantamiento'
+    });
+  }
+
   const nowIso = new Date().toISOString();
   const titulo = lev.tipo_trabajo
     ? `${lev.tipo_trabajo} - ${lev.cliente_empresa}`
-    : `Proyecto - ${lev.cliente_empresa}`;
+    : `Trabajo - ${lev.cliente_empresa}`;
 
   const notesLines = [];
   if (lev.ubicacion) notesLines.push(`Ubicación: ${lev.ubicacion}`);
@@ -357,17 +392,7 @@ export async function convertLevantamientoToProject({
         fecha_ultima_actualizacion: nowIso,
         archivos: projectArchivos,
         materiales: parsedMats,
-        encargados: lev.responsable_id
-          ? [
-              {
-                user_id: lev.responsable_id,
-                id: lev.responsable_id,
-                nombre: lev.responsable_nombre || 'Responsable',
-                rol: 'Levantamiento',
-                es_levantamiento: true
-              }
-            ]
-          : []
+        encargados
       }
     ])
     .select('*')
@@ -392,11 +417,15 @@ export async function convertLevantamientoToProject({
     .is('proyecto_id', null)
     .catch(() => {});
 
-  logAudit(session, 'Convirtió Levantamiento en Proyecto', {
+  logAudit(session, 'Convirtió Levantamiento en Trabajo', {
     levantamiento_id: lev.id,
     proyecto_id: created.id,
     titulo: created.titulo
   });
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('globals:proyectos-changed', { detail: { id: created.id } }));
+  }
 
   return created;
 }
