@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { AlertCircle, Clock, Building, ClipboardCheck, CircleDollarSign } from 'lucide-react';
+import { AlertCircle, Clock, Building, CircleDollarSign, PackageCheck } from 'lucide-react';
 import styles from './KanbanCard.module.scss';
 import { formatDateVE } from '../../utils/kanbanRules';
 
@@ -58,6 +58,9 @@ export default function KanbanCard({ proyecto, isOverlay, onClick }) {
     ? (ignoreNombre ? cleanEmpresa : `${cleanEmpresa} · ${cleanNombre}`)
     : (ignoreNombre ? '' : cleanNombre);
 
+  const mats = Array.isArray(proyecto.materiales) ? proyecto.materiales : [];
+  const matsBought = mats.filter((m) => m?.comprado).length;
+
   const content = (
     <>
       <h4 className={styles.titulo}>{proyecto.titulo}</h4>
@@ -70,15 +73,28 @@ export default function KanbanCard({ proyecto, isOverlay, onClick }) {
       )}
 
       <div className={styles.footer}>
-        <span className={styles.dateText} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-          {proyecto.fecha_creacion ? formatDateVE(proyecto.fecha_creacion) : ''}
-          {proyecto.levantamiento_fecha && (
-            <span title="Hoja de levantamiento lista" style={{ display: 'inline-flex', color: 'var(--gold-luxury)' }}>
-              <ClipboardCheck size={13} />
+        <span className={styles.dateText} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+          {proyecto.fecha_entrega
+            ? formatDateVE(proyecto.fecha_entrega)
+            : proyecto.fecha_creacion
+            ? formatDateVE(proyecto.fecha_creacion)
+            : ''}
+          {mats.length > 0 && (
+            <span
+              title={`Materiales ${matsBought}/${mats.length}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px',
+                color: matsBought === mats.length ? '#1E874B' : 'var(--gold-text)',
+                fontWeight: 600
+              }}
+            >
+              <PackageCheck size={12} /> {matsBought}/{mats.length}
             </span>
           )}
           {proyecto.pagado_completo && (
-            <span title="Pago cancelado por completo" style={{ display: 'inline-flex', color: 'var(--brand-green)' }}>
+            <span title="Pago cancelado por completo" style={{ display: 'inline-flex', color: '#1E874B' }}>
               <CircleDollarSign size={13} />
             </span>
           )}

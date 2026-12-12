@@ -14,7 +14,6 @@ import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES, isBoardManager } from '../../config/roles';
 import { extractSearchableText, matchesFuzzy } from '../../utils/fuzzySearch';
-import { formatDateVE } from '../../utils/kanbanRules';
 import { logAudit } from '../../utils/audit';
 import TopHeader from '../TopHeader/TopHeader';
 import AddProjectModal from '../Modals/AddProjectModal';
@@ -58,19 +57,49 @@ function getShortPhaseLabel(estado) {
   return estado;
 }
 
-function getDeliveryStatus(fechaEntrega, estado) {
-  if (!fechaEntrega || isClosedState(estado) || estado === 'Archivado' || isCanceledState(estado)) {
-    return null;
+function getDeliveryBlock(p) {
+  const closed = isClosedState(p.estado) || p.estado === 'Archivado' || isCanceledState(p.estado);
+  const targetDate = p.fecha_entrega || p.fecha_instalacion;
+  const dateKind = p.fecha_entrega ? 'Entrega' : p.fecha_instalacion ? 'Instalación' : null;
+
+  if (targetDate && !closed) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const entrega = new Date(`${targetDate}T00:00:00`);
+    if (!isNaN(entrega.getTime())) {
+      const diffDays = Math.round((entrega.getTime() - today.getTime()) / 86400000);
+      const shortDate = entrega.toLocaleDateString('es-VE', { day: 'numeric', month: 'short' });
+      if (diffDays < 0) return { top: 'Vencido', bottom: shortDate, tone: 'overdue' };
+      if (diffDays === 0) return { top: 'Hoy', bottom: dateKind, tone: 'soon' };
+      if (diffDays === 1) return { top: 'Mañana', bottom: dateKind, tone: 'soon' };
+      return { top: shortDate, bottom: dateKind, tone: 'normal' };
+    }
   }
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const entrega = new Date(`${fechaEntrega}T00:00:00`);
-  if (isNaN(entrega.getTime())) return null;
-  const diffDays = Math.round((entrega.getTime() - today.getTime()) / 86400000);
-  if (diffDays < 0) return { label: `Vencido · ${formatDateVE(fechaEntrega)}`, tone: 'overdue' };
-  if (diffDays === 0) return { label: 'Entrega hoy', tone: 'soon' };
-  if (diffDays === 1) return { label: 'Entrega mañana', tone: 'soon' };
-  return { label: formatDateVE(fechaEntrega), tone: 'normal' };
+
+  const refIso = p.fecha_ultima_actualizacion || p.fecha_creacion;
+  if (!refIso) return null;
+  const d = new Date(refIso);
+  if (isNaN(d.getTime())) return null;
+  const top = d.toLocaleDateString('es-VE', { day: 'numeric', month: 'short', timeZone: 'America/Caracas' });
+  const bottom = d.toLocaleTimeString('es-VE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'America/Caracas'
+  });
+  return { top, bottom, tone: !closed && (p.dias || 0) >= 4 ? 'overdue' : 'normal' };
+}
+
+function getMaterialsMeta(p) {
+  const mats = Array.isArray(p.materiales) ? p.materiales : [];
+  if (mats.length === 0) return null;
+  const bought = mats.filter((m) => m?.comprado).length;
+  return {
+    bought,
+    total: mats.length,
+    pending: mats.length - bought,
+    allDone: bought === mats.length
+  };
 }
 
 export default function TrabajosView() {
@@ -239,11 +268,21 @@ export default function TrabajosView() {
     (list) =>
       [...list].sort((a, b) => {
         if (sortBy === 'entrega') {
-          if (a.fecha_entrega && b.fecha_entrega) {
-            return new Date(a.fecha_entrega) - new Date(b.fecha_entrega);
-          }
-          if (a.fecha_entrega) return -1;
-          if (b.fecha_entrega) return 1;
+          const da = a.fecha_entrega || a.fecha_instalacion;
+          const db = b.fecha_entrega || b.fecha_instalacion;
+          if (da && db) return new Date(da) - new Date(db);
+          if (da) return -1;
+          if (db) return 1;
+        }
+        if (sortBy === 'materiales') {
+          const pa = getMaterialsMeta(a)?.pending || 0;
+          const pb = getMaterialsMeta(b)?.pending || 0;
+          if (pa !== pb) return pb - pa;
+        }
+        if (sortBy === 'sin_pagar') {
+          const ua = a.pagado_completo ? 1 : 0;
+          const ub = b.pagado_completo ? 1 : 0;
+          if (ua !== ub) return ua - ub;
         }
         if (sortBy === 'empresa') {
           return String(a.cliente_empresa || a.titulo || '').localeCompare(
@@ -278,31 +317,29 @@ export default function TrabajosView() {
   }, [nonCanceled, scope, search, sortItems]);
 
   const sections = useMemo(() => {
-    if (scope !== 'activos' || search.trim() || sortBy === 'az' || sortBy === 'empresa') {
+    if (scope !== 'activos' || search.trim() || ['az', 'empresa', 'materiales', 'sin_pagar'].includes(sortBy)) {
       return [{ key: 'all', title: null, items: filtered }];
     }
 
     const withDate = filtered
-      .filter((p) => Boolean(p.fecha_entrega))
-      .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
-    const withoutDate = filtered.filter((p) => !p.fecha_entrega);
+      .filter((p) => Boolean(p.fecha_entrega || p.fecha_instalacion))
+      .sort((a, b) => new Date(a.fecha_entrega || a.fecha_instalacion) - new Date(b.fecha_entrega || b.fecha_instalacion));
+    const withoutDate = filtered.filter((p) => !p.fecha_entrega && !p.fecha_instalacion);
 
     if (withDate.length === 0 || withoutDate.length === 0) {
       return [{ key: 'all', title: null, items: filtered }];
     }
 
     return [
-      { key: 'dated', title: 'Con fecha de entrega', items: withDate },
-      { key: 'ongoing', title: 'En progreso', items: withoutDate }
+      { key: 'dated', title: 'Con fecha programada', items: withDate },
+      { key: 'ongoing', title: 'En producción', items: withoutDate }
     ];
   }, [filtered, scope, search, sortBy]);
 
   const renderRow = (p) => {
-    const delivery = getDeliveryStatus(p.fecha_entrega, p.estado);
+    const dateBlock = getDeliveryBlock(p);
+    const mats = getMaterialsMeta(p);
     const client = [p.cliente_empresa, p.cliente_nombre].filter(Boolean).join(' · ');
-    const encargados = Array.isArray(p.encargados)
-      ? p.encargados.map((e) => e?.nombre).filter(Boolean).slice(0, 2).join(', ')
-      : '';
 
     return (
       <li key={p.id} className={styles.row} onClick={() => setSelectedId(p.id)}>
@@ -313,19 +350,22 @@ export default function TrabajosView() {
             {p.estado && scope === 'activos' && (
               <span className={styles.phaseText}>{getShortPhaseLabel(p.estado)}</span>
             )}
-            {encargados && <span className={styles.ownerText}>{encargados}</span>}
+            {mats && (
+              <span className={mats.allDone ? styles.okText : styles.warnText}>
+                {mats.allDone ? 'Materiales listos' : `Materiales ${mats.bought}/${mats.total}`}
+              </span>
+            )}
+            {p.pagado_completo && <span className={styles.okText}>Pagado</span>}
           </div>
         </div>
 
         <div className={styles.rowRight}>
-          {delivery && (
-            <span className={`${styles.delivery} ${styles[delivery.tone]}`}>
-              {delivery.label}
-            </span>
+          {dateBlock && (
+            <div className={`${styles.dateBlock} ${styles[dateBlock.tone] || ''}`}>
+              <span className={styles.dateTop}>{dateBlock.top}</span>
+              <span className={styles.dateBottom}>{dateBlock.bottom}</span>
+            </div>
           )}
-          <span className={styles.days}>
-            {p.dias === 0 ? 'Hoy' : `${p.dias}d`}
-          </span>
           <ChevronRight size={16} className={styles.chevron} />
         </div>
       </li>
@@ -427,9 +467,10 @@ export default function TrabajosView() {
             <ArrowUpDown size={14} />
             <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Ordenar">
               <option value="recientes">Recientes</option>
-              <option value="entrega">Fecha de entrega</option>
+              <option value="entrega">Fecha programada</option>
+              <option value="materiales">Materiales pendientes</option>
+              <option value="sin_pagar">Sin pagar primero</option>
               <option value="empresa">Por empresa</option>
-              <option value="az">Nombre A–Z</option>
               <option value="antiguos">Más antiguos</option>
             </select>
           </label>

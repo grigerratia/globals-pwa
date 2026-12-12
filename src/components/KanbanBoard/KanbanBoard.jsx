@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { isBoardManager } from '../../config/roles';
-import { Archive, Trash2, MoreVertical, Plus, X, Search, Clock, User } from 'lucide-react';
+import { Archive, Trash2, MoreVertical, Plus, X, Search, Clock, User, List } from 'lucide-react';
 import {
   DndContext,
   DragOverlay,
@@ -22,7 +23,6 @@ import AddColumnModal from '../Modals/AddColumnModal';
 import AddProjectModal from '../Modals/AddProjectModal';
 import ProjectDetailModal from '../Modals/ProjectDetailModal';
 import CanceladosModal from '../Modals/CanceladosModal';
-import AIAgentModal from '../Modals/AIAgentModal';
 import TopHeader from '../TopHeader/TopHeader';
 import { logAudit } from '../../utils/audit';
 
@@ -59,6 +59,7 @@ const getTextForBg = (bg) => {
 };
 
 export default function KanbanBoard({ session: sessionProp }) {
+  const navigate = useNavigate();
   const { session: ctxSession, profile } = useAuth();
   const session = sessionProp || ctxSession;
   const rol = profile?.rol;
@@ -86,7 +87,6 @@ export default function KanbanBoard({ session: sessionProp }) {
   const [isAddColumnOpen, setIsAddColumnOpen] = useState(false);
   const [addProjectColumnId, setAddProjectColumnId] = useState(null);
   const [proyectoDetalleId, setProyectoDetalleId] = useState(null);
-  const [isAgentOpen, setIsAgentOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [showCancelados, setShowCancelados] = useState(false);
   const [boardError, setBoardError] = useState(null);
@@ -726,11 +726,21 @@ export default function KanbanBoard({ session: sessionProp }) {
 
           <button
             type="button"
+            className={styles.btnArchive}
+            onClick={() => navigate('/trabajos')}
+            title="Volver a vista de lista Trabajos"
+          >
+            <List size={17} />
+            <span className={styles.hideOnMobile}>Lista</span>
+          </button>
+
+          <button
+            type="button"
             className={styles.btnQuickAdd}
             onClick={() => setAddProjectColumnId(estados[0] || 'Levantamiento Técnico')}
           >
             <Plus size={17} />
-            <span className={styles.hideOnMobile}>Proyecto</span>
+            <span className={styles.hideOnMobile}>Trabajo</span>
           </button>
 
           {canManageBoard && (
@@ -867,16 +877,15 @@ export default function KanbanBoard({ session: sessionProp }) {
                     idEstado={col.estadoOriginal}
                     onAddProject={() => setAddProjectColumnId(col.estadoOriginal)}
                     onCardClick={setProyectoDetalleId}
-                    canManageBoard={true}
+                    canManageBoard={canManageBoard}
                     onRenameColumn={handleUpdateColumna}
                     onDeleteColumn={handleDeleteColumna}
-                    onBotClick={() => setIsAgentOpen(col.estadoOriginal)}
                   />
                 ))}
               </SortableContext>
             )}
 
-            {!isFiltering && (
+            {!isFiltering && canManageBoard && (
               <button className={styles.botonAgregarColumna} onClick={() => setIsAddColumnOpen(true)}>
                 <Plus size={20} /> Añadir columna
               </button>
@@ -941,14 +950,6 @@ export default function KanbanBoard({ session: sessionProp }) {
           />
         )}
 
-        {isAgentOpen && (
-          <AIAgentModal
-            estadoPredefinido={typeof isAgentOpen === 'string' ? isAgentOpen : null}
-            estados={estados}
-            onClose={() => setIsAgentOpen(false)}
-            onProjectCreated={handleAgregarProyectoSubmit}
-          />
-        )}
       </div>
     </>
   );

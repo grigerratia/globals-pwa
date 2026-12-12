@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSortable, SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Plus, GripHorizontal, Edit2, Check, X, Trash2, Sparkles } from 'lucide-react';
+import { Plus, GripHorizontal, Edit2, Check, X, Trash2 } from 'lucide-react';
 import styles from './KanbanColumn.module.scss';
 import KanbanCard from '../KanbanCard/KanbanCard';
 
@@ -41,8 +41,7 @@ export default function KanbanColumn({
   onAddProject,
   onCardClick,
   onRenameColumn,
-  onDeleteColumn,
-  onBotClick
+  onDeleteColumn
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(titulo);
@@ -217,15 +216,7 @@ export default function KanbanColumn({
       <div className={styles.columnFooter}>
         <button type="button" className={styles.botonAgregar} onClick={onAddProject}>
           <Plus size={15} />
-          <span>Crear</span>
-        </button>
-        <button
-          type="button"
-          className={styles.botonBot}
-          onClick={() => onBotClick(idEstado)}
-          title="Crear con IA"
-        >
-          <Sparkles size={15} />
+          <span>Nuevo trabajo</span>
         </button>
       </div>
     </div>
