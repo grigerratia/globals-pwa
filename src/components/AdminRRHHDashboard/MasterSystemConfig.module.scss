@@ -1,8 +1,7 @@
 .wrapper {
   display: flex;
   flex-direction: column;
-  gap: 2.2rem;
-  max-width: 960px;
+  gap: 1.85rem;
 }
 
 .loading {
@@ -11,7 +10,7 @@
   gap: 0.6rem;
   padding: 2.5rem 0;
   color: var(--ink-secondary);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 .spin {
@@ -23,9 +22,12 @@
 }
 
 .section {
+  background: var(--bg-surface);
+  border-radius: 12px;
+  padding: 1.35rem 1.45rem;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.05rem;
 }
 
 .sectionHead {
@@ -37,14 +39,59 @@
 
   h2 {
     margin: 0;
-    font-size: 1.08rem;
-    font-weight: 700;
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
     color: var(--ink-primary);
   }
 
   p {
-    margin: 0.25rem 0 0;
+    margin: 0.2rem 0 0;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+}
+
+.servicesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem 1.25rem;
+
+  @media (max-width: 720px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.serviceItem {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dotOk { background: #1E874B; }
+.dotOff { background: #D64545; }
+
+.serviceText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+
+  strong {
     font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  span {
+    font-size: 0.76rem;
     color: var(--ink-muted);
   }
 }
@@ -72,53 +119,51 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.35rem;
 
   span {
-    font-size: 0.82rem;
+    font-size: 0.78rem;
     font-weight: 600;
     color: var(--ink-secondary);
   }
 
   input, select, textarea {
     width: 100%;
-    padding: 0.65rem 0.85rem;
+    padding: 0.62rem 0.8rem;
     border: none;
     border-radius: 8px;
-    background: var(--bg-surface);
+    background: var(--bg-canvas);
     color: var(--ink-primary);
-    font-size: 0.88rem;
+    font-size: 0.87rem;
     font-family: inherit;
-    box-shadow: 0 1px 2px rgba(76, 86, 100, 0.06);
 
     &:focus {
       outline: none;
-      box-shadow: 0 0 0 2px rgba(242, 151, 24, 0.25);
+      box-shadow: 0 0 0 2px rgba(242, 151, 24, 0.28);
     }
   }
 
   textarea {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.82rem;
+    font-size: 0.81rem;
     line-height: 1.5;
     resize: vertical;
   }
 }
 
 .testBtn {
-  height: 38px;
-  padding: 0 0.95rem;
+  height: 36px;
+  padding: 0 0.9rem;
   border: none;
   border-radius: 8px;
-  background: var(--bg-surface);
+  background: var(--bg-canvas);
   color: var(--ink-primary);
-  font-size: 0.84rem;
-  font-weight: 500;
+  font-size: 0.83rem;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(76, 86, 100, 0.06);
 
   &:hover:not(:disabled) {
     background: var(--gold-soft);
@@ -134,10 +179,10 @@
 .resultsList {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.5rem;
   padding: 0.85rem 1rem;
   border-radius: 10px;
-  background: var(--bg-surface);
+  background: var(--bg-canvas);
 }
 
 .resultRow {
@@ -170,22 +215,19 @@
 
 .okIcon { color: #1E874B; }
 .errIcon { color: var(--danger); }
-.okText { color: #1E874B; font-size: 0.84rem; font-weight: 500; }
-.errText { color: var(--danger); font-size: 0.84rem; font-weight: 500; }
+.okText { color: #1E874B; font-size: 0.84rem; font-weight: 600; }
+.errText { color: var(--danger); font-size: 0.84rem; font-weight: 600; }
 
 .toggles {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.85rem;
 }
 
 .toggleRow {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
-  padding: 0.85rem 1rem;
-  border-radius: 10px;
-  background: var(--bg-surface);
   cursor: pointer;
 
   input {
@@ -200,16 +242,16 @@
   div {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 0.12rem;
   }
 
   strong {
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     color: var(--ink-primary);
   }
 
   span {
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     color: var(--ink-muted);
   }
 }
@@ -220,17 +262,16 @@
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  padding-top: 0.5rem;
 }
 
 .saveBtn {
-  height: 42px;
-  padding: 0 1.25rem;
+  height: 40px;
+  padding: 0 1.2rem;
   border: none;
   border-radius: 8px;
   background: var(--gold-luxury);
   color: #FFFFFF;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -244,7 +285,7 @@
 .userFontList {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.55rem;
 }
 
 .userFontRow {
@@ -253,24 +294,24 @@
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  padding: 0.7rem 0.95rem;
-  border-radius: 10px;
-  background: var(--bg-surface);
+  padding: 0.65rem 0.9rem;
+  border-radius: 8px;
+  background: var(--bg-canvas);
 
   select {
     min-width: 195px;
-    height: 36px;
-    padding: 0 0.7rem;
+    height: 34px;
+    padding: 0 0.65rem;
     border: none;
     border-radius: 8px;
-    background: var(--bg-canvas);
+    background: var(--bg-surface);
     color: var(--ink-primary);
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     outline: none;
     cursor: pointer;
 
     &:focus {
-      box-shadow: 0 0 0 2px rgba(242, 151, 24, 0.25);
+      box-shadow: 0 0 0 2px rgba(242, 151, 24, 0.28);
     }
   }
 }
@@ -278,15 +319,15 @@
 .userFontInfo {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.08rem;
 
   strong {
-    font-size: 0.88rem;
+    font-size: 0.87rem;
     color: var(--ink-primary);
   }
 
   span {
-    font-size: 0.77rem;
+    font-size: 0.76rem;
     color: var(--ink-muted);
   }
 }

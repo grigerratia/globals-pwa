@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Save, Play, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { getRoleLabel } from '../../config/roles';
 import styles from './MasterSystemConfig.module.scss';
 
 const VOICE_OPTIONS = ['Puck', 'Kore', 'Aoede', 'Charon', 'Fenrir', 'Zephyr'];
@@ -32,6 +33,7 @@ export default function MasterSystemConfig() {
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
   const [testResults, setTestResults] = useState([]);
+  const [services, setServices] = useState(null);
 
   const [geminiText, setGeminiText] = useState('');
   const [cohereText, setCohereText] = useState('');
@@ -74,6 +76,7 @@ export default function MasterSystemConfig() {
       .then(([cfgRes, usersRes]) => {
         if (!mounted) return;
         if (cfgRes?.config) hydrate(cfgRes.config);
+        if (cfgRes?.services) setServices(cfgRes.services);
         setUsersList((usersRes?.users || []).filter((u) => u.activo && u.rol !== 'pendiente'));
       })
       .catch((err) => {
@@ -158,13 +161,59 @@ export default function MasterSystemConfig() {
     );
   }
 
+  const serviceItems = services
+    ? [
+        {
+          label: 'Gemini API',
+          ok: services.geminiKeys > 0,
+          detail: services.geminiKeys > 0 ? `${services.geminiKeys} clave(s)` : 'Sin clave'
+        },
+        { label: 'Cohere', ok: services.cohere, detail: services.cohere ? 'Activa' : 'Sin clave' },
+        { label: 'Groq', ok: services.groq, detail: services.groq ? 'Activa' : 'Sin clave' },
+        {
+          label: 'Cloudinary',
+          ok: services.cloudinary,
+          detail: services.cloudinary ? 'Configurado' : 'Pendiente'
+        },
+        {
+          label: 'Firebase Push',
+          ok: services.firebasePush,
+          detail: services.firebasePush ? 'Activo' : 'Sin credenciales'
+        },
+        {
+          label: 'WhatsApp',
+          ok: services.whatsapp,
+          detail: services.whatsapp ? 'Conectado' : 'Desconectado'
+        }
+      ]
+    : [];
+
   return (
     <form className={styles.wrapper} onSubmit={handleSave}>
+      {serviceItems.length > 0 && (
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2>ESTADO DE SERVICIOS</h2>
+          </div>
+          <div className={styles.servicesGrid}>
+            {serviceItems.map((svc) => (
+              <div key={svc.label} className={styles.serviceItem}>
+                <span className={`${styles.dot} ${svc.ok ? styles.dotOk : styles.dotOff}`} />
+                <div className={styles.serviceText}>
+                  <strong>{svc.label}</strong>
+                  <span>{svc.detail}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className={styles.section}>
         <div className={styles.sectionHead}>
           <div>
-            <h2>Modelos de IA</h2>
-            <p>Un modelo por línea en orden de prioridad (coloca primero los de menor demanda).</p>
+            <h2>MODELOS DE IA</h2>
+            <p>Un modelo por línea en orden de prioridad.</p>
           </div>
           <button
             type="button"
@@ -189,7 +238,7 @@ export default function MasterSystemConfig() {
           </label>
 
           <label className={styles.field}>
-            <span>Cohere (respaldo automático)</span>
+            <span>Cohere (respaldo)</span>
             <textarea
               rows={5}
               value={cohereText}
@@ -199,7 +248,7 @@ export default function MasterSystemConfig() {
           </label>
 
           <label className={styles.field}>
-            <span>Groq (respaldo adicional)</span>
+            <span>Groq (respaldo)</span>
             <textarea
               rows={5}
               value={groqText}
@@ -230,10 +279,7 @@ export default function MasterSystemConfig() {
 
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div>
-            <h2>Voz, transcripción y tiempos</h2>
-            <p>Modelos usados para leer respuestas de Dinamo y transcribir notas de voz.</p>
-          </div>
+          <h2>VOZ, TRANSCRIPCIÓN Y TIEMPOS</h2>
         </div>
 
         <div className={styles.gridTwo}>
@@ -250,17 +296,28 @@ export default function MasterSystemConfig() {
             <span>Voz fija de Dinamo</span>
             <select value={ttsVoice} onChange={(e) => setTtsVoice(e.target.value)}>
               {VOICE_OPTIONS.map((v) => (
-                <option key={v} value={v}>{v}</option>
+                <option key={v} value={v}>
+                  {v}
+                </option>
               ))}
             </select>
           </label>
 
           <label className={styles.field}>
-            <span>Modelo Transcripción Gemini</span>
+            <span>Transcripción Gemini (principal)</span>
             <input
               type="text"
               value={transcribeModel}
               onChange={(e) => setTranscribeModel(e.target.value)}
+            />
+          </label>
+
+          <label className={styles.field}>
+            <span>Groq Whisper (respaldo audio)</span>
+            <input
+              type="text"
+              value={groqWhisperModel}
+              onChange={(e) => setGroqWhisperModel(e.target.value)}
             />
           </label>
 
@@ -280,8 +337,8 @@ export default function MasterSystemConfig() {
       <section className={styles.section}>
         <div className={styles.sectionHead}>
           <div>
-            <h2>Tamaño de fuente de la app</h2>
-            <p>Define el tamaño base para todos y ajusta tamaños específicos por usuario.</p>
+            <h2>TAMAÑO DE FUENTE</h2>
+            <p>Tamaño base para toda la app y ajustes individuales por usuario.</p>
           </div>
         </div>
 
@@ -307,7 +364,7 @@ export default function MasterSystemConfig() {
               <div key={u.id} className={styles.userFontRow}>
                 <div className={styles.userFontInfo}>
                   <strong>{u.nombre || u.email}</strong>
-                  <span>{u.cargo || u.rol}</span>
+                  <span>{getRoleLabel(u.rol, u.cargo)}</span>
                 </div>
                 <select
                   value={fontSizesByUser[u.id] || ''}
@@ -329,10 +386,7 @@ export default function MasterSystemConfig() {
 
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <div>
-            <h2>Interruptores de emergencia</h2>
-            <p>Pausa o reactiva automatizaciones sin desplegar ni reiniciar el servidor.</p>
-          </div>
+          <h2>INTERRUPTORES DE EMERGENCIA</h2>
         </div>
 
         <div className={styles.toggles}>
@@ -344,7 +398,7 @@ export default function MasterSystemConfig() {
             />
             <div>
               <strong>Bot de atención al cliente en WhatsApp</strong>
-              <span>Responde mensajes entrantes de clientes y registra solicitudes nuevas.</span>
+              <span>Responde mensajes entrantes de clientes y registra leads nuevos.</span>
             </div>
           </label>
 
@@ -356,7 +410,7 @@ export default function MasterSystemConfig() {
             />
             <div>
               <strong>Notificaciones automáticas por WhatsApp</strong>
-              <span>Avisos de tareas, pendientes, proyectos y resumen diario de las 8:15 AM.</span>
+              <span>Avisos de tareas, diseños, trabajos y resumen diario de las 8:15 AM.</span>
             </div>
           </label>
 
