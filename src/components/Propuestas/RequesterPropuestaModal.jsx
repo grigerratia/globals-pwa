@@ -27,7 +27,7 @@ import VoiceNoteRecorder from './VoiceNoteRecorder';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import PropuestaChatPane from './PropuestaChatPane';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
-import { getPresetDatetime } from './usePropuestaRoom';
+import { getPresetDatetime, formatDatePartsVE } from './usePropuestaRoom';
 import styles from './PropuestaDetailModal.module.scss';
 
 export default function RequesterPropuestaModal({
@@ -76,8 +76,6 @@ export default function RequesterPropuestaModal({
     startEditing,
     handleSaveEdit,
     // Acciones
-    columnaDestino,
-    setColumnaDestino,
     actionLoading,
     handleReassignDesigner,
     handleMarkState,
@@ -95,6 +93,7 @@ export default function RequesterPropuestaModal({
   const [showInfo, setShowInfo] = useState(false);
   const [showAssignPanel, setShowAssignPanel] = useState(Boolean(initialOpenAssign));
   const [showMenu, setShowMenu] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
 
   const lev = propuesta.hoja_levantamiento || {};
@@ -110,17 +109,37 @@ export default function RequesterPropuestaModal({
             <ArrowLeft size={21} />
           </button>
 
-          <div
-            className={styles.headerTitleWrap}
-            onClick={() => setShowInfo((v) => !v)}
-            style={{ cursor: 'pointer' }}
-          >
+          <div className={styles.headerTitleWrap}>
             <h2>{propuesta.cliente_empresa}</h2>
             <div className={styles.headerSub}>
-              <span className={styles.statusDot} style={{ color: est.color, backgroundColor: est.bg }}>
+              <span className={styles.statusInline} style={{ color: est.color }}>
                 {est.label}
               </span>
-              <span>{propuesta.titulo}</span>
+              <span className={styles.subSep}>·</span>
+              <span className={styles.subTitle}>{propuesta.titulo}</span>
+              <span className={styles.subSep}>·</span>
+              {isApprover && !isClosed ? (
+                <button
+                  type="button"
+                  className={`${styles.inlineAssignBtn} ${!propuesta.disenador_id ? styles.unassigned : ''}`}
+                  onClick={() => setShowAssignPanel((v) => !v)}
+                >
+                  <User size={12} />
+                  <span>{propuesta.disenador?.nombre || 'Asignar diseñador'}</span>
+                </button>
+              ) : (
+                <span className={styles.subMeta}>
+                  {propuesta.disenador?.nombre || 'Sin asignar'}
+                </span>
+              )}
+              {lev.medidas && (
+                <>
+                  <span className={styles.subSep}>·</span>
+                  <span className={styles.subMeta}>
+                    <Ruler size={12} /> {lev.medidas}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -209,17 +228,39 @@ export default function RequesterPropuestaModal({
                       {canDelete && (
                         <>
                           {isApprover && !isClosed && <div className={styles.menuDivider} />}
-                          <button
-                            type="button"
-                            className={`${styles.menuItem} ${styles.danger}`}
-                            onClick={() => {
-                              setShowMenu(false);
-                              handleDelete();
-                            }}
-                            disabled={actionLoading}
-                          >
-                            <Trash2 size={15} /> Eliminar propuesta
-                          </button>
+                          {!confirmDelete ? (
+                            <button
+                              type="button"
+                              className={`${styles.menuItem} ${styles.danger}`}
+                              onClick={() => setConfirmDelete(true)}
+                              disabled={actionLoading}
+                            >
+                              <Trash2 size={15} /> Eliminar propuesta
+                            </button>
+                          ) : (
+                            <div className={styles.menuConfirm}>
+                              <span>¿Eliminar?</span>
+                              <button
+                                type="button"
+                                className={styles.menuConfirmYes}
+                                onClick={() => {
+                                  setShowMenu(false);
+                                  setConfirmDelete(false);
+                                  handleDelete();
+                                }}
+                                disabled={actionLoading}
+                              >
+                                Sí
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.menuConfirmNo}
+                                onClick={() => setConfirmDelete(false)}
+                              >
+                                No
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
@@ -229,31 +270,6 @@ export default function RequesterPropuestaModal({
             )}
           </div>
         </header>
-
-        {/* Barra de diseñador asignado con acceso de 1 clic */}
-        <div className={styles.designerQuickBar}>
-          <button
-            type="button"
-            className={`${styles.designerQuickBtn} ${!propuesta.disenador_id ? styles.unassigned : ''}`}
-            onClick={() => isApprover && !isClosed && setShowAssignPanel((v) => !v)}
-            disabled={!isApprover || isClosed}
-          >
-            <User size={14} />
-            <span>
-              {propuesta.disenador?.nombre
-                ? `Diseñador: ${propuesta.disenador.nombre}`
-                : isApprover
-                ? 'Sin diseñador · Asignar ahora'
-                : 'Sin diseñador asignado'}
-            </span>
-          </button>
-
-          {lev.medidas && (
-            <span className={styles.infoChip} style={{ marginLeft: 'auto' }}>
-              <Ruler size={13} /> {lev.medidas}
-            </span>
-          )}
-        </div>
 
         {/* Panel selector de diseñador con carga actual */}
         {showAssignPanel && isApprover && !isClosed && (
@@ -459,7 +475,7 @@ export default function RequesterPropuestaModal({
               {propuesta.estado === 'convertido_proyecto' && propuesta.proyecto_id && (
                 <div className={styles.actionCardGreen}>
                   <div className={styles.actionCardTitle}>
-                    <Rocket size={17} /> Ya está en Producción
+                    <Rocket size={16} /> En producción
                   </div>
                   <button
                     type="button"
@@ -469,7 +485,7 @@ export default function RequesterPropuestaModal({
                       navigate('/trabajos');
                     }}
                   >
-                    <ExternalLink size={15} /> Ver en Trabajos
+                    <ExternalLink size={14} /> Ver en Trabajos
                   </button>
                 </div>
               )}
@@ -479,24 +495,17 @@ export default function RequesterPropuestaModal({
                 !propuesta.proyecto_id && (
                   <div className={styles.actionCardGreen}>
                     <div className={styles.actionCardTitle}>
-                      <Rocket size={17} /> Diseño aprobado · Pasar a Producción
+                      <Rocket size={16} /> Diseño aprobado
                     </div>
-                    <div className={styles.convertRow}>
-                      <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
-                        <option value="Levantamiento Técnico">Levantamiento Técnico</option>
-                        <option value="Logística y Materiales">Logística y Materiales</option>
-                        <option value="En Fabricación">En Fabricación</option>
-                      </select>
-                      <button
-                        type="button"
-                        className={styles.btnGreen}
-                        onClick={handleConvertToProject}
-                        disabled={actionLoading}
-                      >
-                        <Rocket size={15} />
-                        <span>{actionLoading ? 'Creando...' : 'Pasar a Tablero'}</span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className={styles.btnGreen}
+                      onClick={handleConvertToProject}
+                      disabled={actionLoading}
+                    >
+                      <Rocket size={14} />
+                      <span>{actionLoading ? 'Creando...' : 'Crear trabajo'}</span>
+                    </button>
                   </div>
                 )}
 
@@ -508,21 +517,25 @@ export default function RequesterPropuestaModal({
                 versiones.map((ver) => {
                   const files = Array.isArray(ver.archivos) ? ver.archivos : [];
                   const isChangesOpen = changesVersionId === ver.id;
+                  const verTime = formatDatePartsVE(ver.created_at);
 
                   return (
                     <div key={ver.id} className={styles.versionCard}>
                       <div className={styles.versionHead}>
-                        <div>
+                        <div className={styles.versionTitleRow}>
                           <span className={styles.versionTag}>Entrega v{ver.version_num}</span>
-                          <span className={styles.versionMeta}> · {formatDateTimeVE(ver.created_at)}</span>
+                          <span className={`${styles.revText} ${styles[ver.estado_revision] || ''}`}>
+                            {ver.estado_revision === 'aprobado'
+                              ? 'Aprobado'
+                              : ver.estado_revision === 'cambios_solicitados'
+                              ? 'Cambios pedidos'
+                              : 'Por revisar'}
+                          </span>
                         </div>
-                        <span className={`${styles.revPill} ${styles[ver.estado_revision] || ''}`}>
-                          {ver.estado_revision === 'aprobado'
-                            ? 'Aprobado'
-                            : ver.estado_revision === 'cambios_solicitados'
-                            ? 'Cambios pedidos'
-                            : 'Por revisar'}
-                        </span>
+                        <div className={styles.dateBlock}>
+                          <span className={styles.dateTop}>{verTime.date}</span>
+                          <span className={styles.dateBottom}>{verTime.time}</span>
+                        </div>
                       </div>
 
                       <div className={styles.deliveryGrid}>
@@ -566,8 +579,8 @@ export default function RequesterPropuestaModal({
                               />
                               <VoiceNoteRecorder
                                 label="O graba un audio con los cambios"
-                                onRecorded={(v) => setChangesVoice(v)}
-                                onClear={() => setChangesVoice(null)}
+                                value={changesVoice}
+                                onChange={setChangesVoice}
                                 disabled={reviewingId === ver.id}
                               />
                               <div className={styles.uploadActions}>

@@ -17,6 +17,7 @@ import { SignedAudio, SignedAttachment } from './SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import PropuestaChatPane from './PropuestaChatPane';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
+import { formatDatePartsVE } from './usePropuestaRoom';
 import styles from './PropuestaDetailModal.module.scss';
 
 export default function DesignerPropuestaModal({ room, onClose }) {
@@ -66,17 +67,17 @@ export default function DesignerPropuestaModal({ room, onClose }) {
           <div className={styles.headerTitleWrap}>
             <h2>{propuesta.cliente_empresa}</h2>
             <div className={styles.headerSub}>
-              <span className={styles.roleTag}>Vista Diseñador</span>
-              <span className={styles.statusDot} style={{ color: est.color, backgroundColor: est.bg }}>
+              <span className={styles.statusInline} style={{ color: est.color }}>
                 {est.label}
               </span>
-              <span>{propuesta.titulo}</span>
+              <span className={styles.subSep}>·</span>
+              <span className={styles.subTitle}>{propuesta.titulo}</span>
             </div>
           </div>
 
           {propuesta.prioridad === 'urgente' && (
-            <span className={styles.urgentBadge}>
-              <Flame size={13} /> Urgente
+            <span className={styles.urgentText}>
+              <Flame size={14} /> Urgente
             </span>
           )}
         </header>
@@ -278,20 +279,24 @@ export default function DesignerPropuestaModal({ room, onClose }) {
               ) : (
                 versiones.map((ver) => {
                   const files = Array.isArray(ver.archivos) ? ver.archivos : [];
+                  const verTime = formatDatePartsVE(ver.created_at);
                   return (
                     <div key={ver.id} className={styles.versionCard}>
                       <div className={styles.versionHead}>
-                        <div>
+                        <div className={styles.versionTitleRow}>
                           <span className={styles.versionTag}>Entrega v{ver.version_num}</span>
-                          <span className={styles.versionMeta}> · {formatDateTimeVE(ver.created_at)}</span>
+                          <span className={`${styles.revText} ${styles[ver.estado_revision] || ''}`}>
+                            {ver.estado_revision === 'aprobado'
+                              ? 'Aprobado'
+                              : ver.estado_revision === 'cambios_solicitados'
+                              ? 'Cambios pedidos'
+                              : 'En revisión'}
+                          </span>
                         </div>
-                        <span className={`${styles.revPill} ${styles[ver.estado_revision] || ''}`}>
-                          {ver.estado_revision === 'aprobado'
-                            ? 'Aprobado'
-                            : ver.estado_revision === 'cambios_solicitados'
-                            ? 'Cambios pedidos'
-                            : 'En revisión'}
-                        </span>
+                        <div className={styles.dateBlock}>
+                          <span className={styles.dateTop}>{verTime.date}</span>
+                          <span className={styles.dateBottom}>{verTime.time}</span>
+                        </div>
                       </div>
 
                       <div className={styles.deliveryGrid}>

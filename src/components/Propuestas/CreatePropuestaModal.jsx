@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { X, Camera, ChevronDown, ChevronUp, Send, FileText, Flame, Calendar, Upload } from 'lucide-react';
 import VoiceNoteRecorder from './VoiceNoteRecorder';
 import { createPropuesta } from '../../services/propuestasService';
@@ -17,7 +17,6 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
   const sortedDesigners = [...disenadores].sort(
     (a, b) => (a.activas || 0) - (b.activas || 0) || (a.nombre || '').localeCompare(b.nombre || '')
   );
-  const minLoad = sortedDesigners.length > 0 ? sortedDesigners[0].activas || 0 : 0;
 
   const [clienteEmpresa, setClienteEmpresa] = useState('');
   const [titulo, setTitulo] = useState('');
@@ -25,7 +24,6 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
   const [voiceNote, setVoiceNote] = useState(null);
   const [descripcion, setDescripcion] = useState('');
   const [files, setFiles] = useState([]);
-  const [filePreviews, setFilePreviews] = useState([]);
 
   const [datePreset, setDatePreset] = useState('2d');
   const [customDate, setCustomDate] = useState(() => computePresetDate(2));
@@ -42,16 +40,20 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
   const [showCamera, setShowCamera] = useState(false);
   const [error, setError] = useState('');
 
+  const filePreviews = useMemo(
+    () =>
+      files.map((file) => ({
+        file,
+        url: file.type?.startsWith('image/') ? URL.createObjectURL(file) : null
+      })),
+    [files]
+  );
+
   useEffect(() => {
-    const previews = files.map((file) => ({
-      file,
-      url: file.type?.startsWith('image/') ? URL.createObjectURL(file) : null
-    }));
-    setFilePreviews(previews);
     return () => {
-      previews.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
+      filePreviews.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
     };
-  }, [files]);
+  }, [filePreviews]);
 
   const resolveDeadline = () => {
     if (datePreset === 'hoy') return computePresetDate(0);
@@ -140,37 +142,29 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
               required
             />
 
-            {/* Selector de diseñador siempre visible y ordenado por menor carga */}
+            {/* Selector de diseñador ordenado de menor a mayor carga */}
             <div className={styles.designerSection}>
-              <span className={styles.designerLabel}>
-                Diseñador {sortedDesigners.length > 1 ? '· de menos a más cargado' : ''}
-              </span>
+              <span className={styles.designerLabel}>Diseñador</span>
 
               {sortedDesigners.length === 0 ? (
                 <div className={styles.emptyDesignersHint}>
-                  Aún no hay usuarios con el rol <strong>Diseñador Gráfico</strong>. Puedes crearlo sin asignar y luego asignar el rol en <strong>Admin/RRHH</strong>.
+                  No hay diseñadores activos registrados. Puedes enviarlo sin asignar.
                 </div>
               ) : (
                 <div className={styles.pillScroll}>
-                  {sortedDesigners.map((d) => {
-                    const isLeastLoaded = (d.activas || 0) === minLoad;
-                    return (
-                      <button
-                        type="button"
-                        key={d.id}
-                        className={`${styles.chip} ${disenadorId === d.id ? styles.selected : ''}`}
-                        onClick={() => setDisenadorId(d.id)}
-                      >
-                        <span>{d.nombre}</span>
-                        <span className={styles.chipCount}>
-                          {d.activas === 0 ? 'Libre' : `${d.activas} act.`}
-                        </span>
-                        {isLeastLoaded && sortedDesigners.length > 1 && (
-                          <span className={styles.bestBadge}>Menos cargado</span>
-                        )}
-                      </button>
-                    );
-                  })}
+                  {sortedDesigners.map((d) => (
+                    <button
+                      type="button"
+                      key={d.id}
+                      className={`${styles.chip} ${disenadorId === d.id ? styles.selected : ''}`}
+                      onClick={() => setDisenadorId(d.id)}
+                    >
+                      <span>{d.nombre}</span>
+                      <span className={styles.chipCount}>
+                        {d.activas === 0 ? 'Libre' : d.activas}
+                      </span>
+                    </button>
+                  ))}
                   <button
                     type="button"
                     className={`${styles.chip} ${disenadorId === '' ? styles.selected : ''}`}
@@ -198,19 +192,18 @@ export default function CreatePropuestaModal({ session, disenadores = [], onClos
             />
 
             <div className={styles.photoRow}>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div className={styles.photoActions}>
                 <button
                   type="button"
                   className={styles.photoBtn}
                   onClick={() => setShowCamera(true)}
                   disabled={submitting}
-                  style={{ borderStyle: 'solid', borderColor: '#F29718', color: '#F29718', background: '#FFF7EB' }}
                 >
-                  <Camera size={16} />
+                  <Camera size={15} />
                   <span>Tomar foto</span>
                 </button>
                 <label className={styles.photoBtn}>
-                  <Upload size={16} />
+                  <Upload size={15} />
                   <span>{files.length > 0 ? `Archivos (${files.length})` : 'Galería / PDF'}</span>
                   <input
                     type="file"

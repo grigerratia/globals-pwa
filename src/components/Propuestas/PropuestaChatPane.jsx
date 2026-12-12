@@ -93,10 +93,10 @@ export default function PropuestaChatPane({
           {showRecorder && (
             <VoiceNoteRecorder
               label="Grabar nota de voz"
-              onRecorded={(voice) => setChatVoice(voice)}
-              onClear={() => {
-                setChatVoice(null);
-                setShowRecorder(false);
+              value={chatVoice}
+              onChange={(voice) => {
+                setChatVoice(voice);
+                if (!voice) setShowRecorder(false);
               }}
               disabled={sendingMsg}
             />

@@ -142,7 +142,7 @@ export async function fetchPropuestasData() {
       .order('nombre', { ascending: true }),
     supabase
       .from('proyectos')
-      .select('id, estado, encargados, encargados_diseno')
+      .select('id, estado, encargados')
   ]);
 
   if (propRes.error) throw propRes.error;
@@ -181,11 +181,9 @@ export async function fetchPropuestasData() {
     const est = String(pry.estado || '').trim().toLowerCase();
     if (closedStates.has(est) || est.includes('cancelado') || est.includes('archivado')) continue;
 
-    const disList = Array.isArray(pry.encargados_diseno)
-      ? pry.encargados_diseno
-      : (Array.isArray(pry.encargados) ? pry.encargados : []).filter(
-          (e) => e?.es_diseno || /diseñ|disen/i.test(e?.rol || '')
-        );
+    const disList = (Array.isArray(pry.encargados) ? pry.encargados : []).filter(
+      (e) => e?.es_diseno || /diseñ|disen/i.test(e?.rol || '')
+    );
 
     const countedInProject = new Set();
     for (const d of disList) {

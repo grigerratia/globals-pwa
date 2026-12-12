@@ -28,6 +28,24 @@ export function getPresetDatetime(daysAhead) {
   return toLocalDatetimeInput(d.toISOString());
 }
 
+export function formatDatePartsVE(iso) {
+  if (!iso) return { date: '', time: '' };
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return { date: '', time: '' };
+  const date = d.toLocaleDateString('es-VE', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'America/Caracas'
+  });
+  const time = d.toLocaleTimeString('es-VE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'America/Caracas'
+  });
+  return { date, time };
+}
+
 export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onChanged }) {
   const { session, profile } = useAuth();
 
@@ -92,7 +110,22 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   }, [propuestaId]);
 
   useEffect(() => {
-    loadDetail(false);
+    let active = true;
+    fetchPropuestaDetail(propuestaId)
+      .then((data) => {
+        if (!active) return;
+        setPropuesta(data.propuesta);
+        setMensajes(data.mensajes);
+        setVersiones(data.versiones);
+        setError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err.message || 'No se pudo cargar la propuesta.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     const channel = supabase
       .channel(`propuesta_room_${propuestaId}_${Date.now()}`)
@@ -102,6 +135,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, [propuestaId, loadDetail]);
@@ -324,7 +358,6 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   };
 
   const handleConvertToProject = async () => {
-    if (!window.confirm(`¿Pasar "${propuesta.cliente_empresa}" a Producción en "${columnaDestino}"?`)) return;
     setActionLoading(true);
     setError('');
     try {
@@ -333,14 +366,13 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
       await loadDetail(true);
       onChanged?.();
     } catch (err) {
-      setError(err.message || 'No se pudo convertir a proyecto.');
+      setError(err.message || 'No se pudo crear el trabajo.');
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`¿Eliminar "${propuesta.cliente_empresa} - ${propuesta.titulo}" y sus archivos?`)) return;
     setActionLoading(true);
     try {
       await deletePropuesta({ session, propuesta });

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { Mic, Square, Trash2 } from 'lucide-react';
 import styles from './VoiceNoteRecorder.module.scss';
 
@@ -19,11 +19,27 @@ function getBestAudioMimeType() {
   return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
 }
 
-export default function VoiceNoteRecorder({ value, onChange, disabled = false, label = 'Grabar nota de voz con indicaciones' }) {
+export default function VoiceNoteRecorder({
+  value,
+  onChange,
+  onRecorded,
+  onClear,
+  disabled = false,
+  label = 'Grabar nota de voz'
+}) {
   const [isRecording, setIsRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const [internalValue, setInternalValue] = useState(null);
+
+  const effectiveValue = value !== undefined ? value : internalValue;
+
+  const emitChange = (nextVal) => {
+    if (value === undefined) setInternalValue(nextVal);
+    onChange?.(nextVal);
+    if (nextVal) onRecorded?.(nextVal);
+    else onClear?.();
+  };
 
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
@@ -32,15 +48,16 @@ export default function VoiceNoteRecorder({ value, onChange, disabled = false, l
   const elapsedRef = useRef(0);
   const canceledRef = useRef(false);
 
+  const previewUrl = useMemo(
+    () => (effectiveValue?.blob ? URL.createObjectURL(effectiveValue.blob) : null),
+    [effectiveValue]
+  );
+
   useEffect(() => {
-    if (value?.blob) {
-      const url = URL.createObjectURL(value.blob);
-      setPreviewUrl(url);
-      return () => URL.revokeObjectURL(url);
-    }
-    setPreviewUrl(null);
-    return undefined;
-  }, [value]);
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   useEffect(() => {
     return () => {
@@ -65,7 +82,8 @@ export default function VoiceNoteRecorder({ value, onChange, disabled = false, l
           audio: {
             channelCount: 1,
             echoCancellation: true,
-            noiseSuppression: true
+            noiseSuppression: true,
+            autoGainControl: true
           }
         });
       } catch {
@@ -99,7 +117,7 @@ export default function VoiceNoteRecorder({ value, onChange, disabled = false, l
 
         const finalMime = recorder.mimeType || mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: finalMime });
-        onChange({ blob, duration: Math.max(1, elapsedRef.current) });
+        emitChange({ blob, duration: Math.max(1, elapsedRef.current) });
       };
 
       recorder.start();
@@ -164,11 +182,11 @@ export default function VoiceNoteRecorder({ value, onChange, disabled = false, l
       {!isRecording && previewUrl && (
         <div className={styles.previewBar}>
           <audio controls src={previewUrl} preload="metadata" />
-          <span className={styles.durationTag}>{formatSeconds(value?.duration || 0)}</span>
+          <span className={styles.durationTag}>{formatSeconds(effectiveValue?.duration || 0)}</span>
           <button
             type="button"
             className={styles.btnRemovePreview}
-            onClick={() => onChange(null)}
+            onClick={() => emitChange(null)}
             disabled={disabled}
             title="Eliminar nota de voz"
           >

@@ -1,33 +1,33 @@
 .recorderBox {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.45rem;
   width: 100%;
 }
 
 .idleBtn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 0.5rem;
   width: 100%;
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
-  border: 2px dashed #c4b5fd;
-  background: #f5f3ff;
-  color: #5b21b6;
-  font-weight: 700;
-  font-size: 0.95rem;
+  height: 42px;
+  padding: 0 1rem;
+  border-radius: 9px;
+  border: none;
+  background: var(--gold-soft);
+  color: var(--gold-text);
+  font-weight: 600;
+  font-size: 0.88rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.16s ease;
 
   &:hover:not(:disabled) {
-    background: #ede9fe;
-    border-color: #8b5cf6;
+    background: #FDE7C8;
   }
 
   &:disabled {
-    opacity: 0.6;
+    opacity: 0.55;
     cursor: not-allowed;
   }
 }
@@ -37,26 +37,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: 12px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  padding: 0.6rem 0.9rem;
+  border-radius: 9px;
+  background: #FEF2F2;
+  border: none;
 }
 
 .recIndicator {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  color: #b91c1c;
-  font-weight: 700;
-  font-size: 0.95rem;
+  gap: 0.5rem;
+  color: #B91C1C;
+  font-weight: 600;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .redDot {
-  width: 11px;
-  height: 11px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #ef4444;
+  background: #EF4444;
   animation: recPulse 1.1s infinite ease-in-out;
 }
 
@@ -68,86 +69,87 @@
 .recActions {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .btnCancelRec {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #ffffff;
-  color: #64748b;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 0.45rem 0.65rem;
+  background: transparent;
+  color: var(--ink-muted);
+  border: none;
+  border-radius: 7px;
+  width: 32px;
+  height: 32px;
   cursor: pointer;
 
   &:hover {
-    color: #ef4444;
-    border-color: #fecaca;
+    color: var(--danger);
+    background: rgba(220, 38, 38, 0.1);
   }
 }
 
 .btnStopRec {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  background: #dc2626;
-  color: #ffffff;
+  gap: 0.35rem;
+  background: #DC2626;
+  color: #FFFFFF;
   border: none;
-  border-radius: 8px;
-  padding: 0.5rem 0.9rem;
-  font-weight: 700;
-  font-size: 0.85rem;
+  border-radius: 7px;
+  height: 32px;
+  padding: 0 0.8rem;
+  font-weight: 600;
+  font-size: 0.82rem;
   cursor: pointer;
 
-  &:hover {
-    background: #b91c1c;
-  }
+  &:hover { background: #B91C1C; }
 }
 
 .previewBar {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 0.85rem;
-  border-radius: 12px;
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 9px;
+  background: #F0FDF4;
+  border: none;
 
   audio {
     flex: 1;
-    height: 36px;
+    height: 34px;
     min-width: 0;
   }
 }
 
 .durationTag {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #15803d;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #15803D;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .btnRemovePreview {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--ink-muted);
   cursor: pointer;
   padding: 0.35rem;
-  border-radius: 8px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
 
   &:hover {
-    background: #fee2e2;
-    color: #dc2626;
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--danger);
   }
 }
 
 .errorMsg {
   font-size: 0.82rem;
-  color: #dc2626;
+  color: var(--danger);
   margin: 0;
 }
