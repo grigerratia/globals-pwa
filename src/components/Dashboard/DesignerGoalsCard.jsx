@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Trophy, Settings, Send, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -21,26 +21,30 @@ export default function DesignerGoalsCard() {
   const [sendingReport, setSendingReport] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  const loadGoals = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await apiFetch('/api/goals/designers');
-      setData(res);
-      if (res?.config) {
-        setMetaInput(String(res.config.meta_cantidad || 10));
-        setDiasInput(String(res.config.periodo_dias || 7));
-        setActivoInput(Boolean(res.config.activo));
-      }
-    } catch (err) {
-      setFeedback({ type: 'err', text: err.message || 'No se pudieron cargar las metas.' });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
+    let mounted = true;
+
+    async function loadGoals() {
+      try {
+        const res = await apiFetch('/api/goals/designers');
+        if (!mounted) return;
+        setData(res);
+        if (res?.config) {
+          setMetaInput(String(res.config.meta_cantidad || 10));
+          setDiasInput(String(res.config.periodo_dias || 7));
+          setActivoInput(Boolean(res.config.activo));
+        }
+      } catch (err) {
+        if (!mounted) return;
+        setFeedback({ type: 'err', text: err.message || 'No se pudieron cargar las metas.' });
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    }
+
     loadGoals();
-  }, [loadGoals]);
+    return () => { mounted = false; };
+  }, []);
 
   const showFeedback = (type, text) => {
     setFeedback({ type, text });
@@ -100,8 +104,8 @@ export default function DesignerGoalsCard() {
       <div className={styles.header}>
         <div className={styles.titleBlock}>
           <h3>
-            <Trophy size={18} />
-            <span>Meta de Diseñadores (Propuestas Aprobadas)</span>
+            <Trophy size={16} />
+            <span>META DE DISEÑADORES</span>
           </h3>
           <span className={styles.subtitle}>
             Meta: <strong>{cfg.meta_cantidad} aprobadas</strong> cada <strong>{cfg.periodo_dias} días</strong>

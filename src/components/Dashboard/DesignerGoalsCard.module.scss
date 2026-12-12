@@ -1,11 +1,10 @@
 .card {
   background: var(--bg-surface);
-  border: 1px solid var(--gold-border);
-  border-radius: var(--radius-md);
-  padding: 1.15rem 1.25rem;
+  border-radius: 12px;
+  padding: 1.3rem 1.4rem;
   display: flex;
   flex-direction: column;
-  gap: 0.95rem;
+  gap: 1rem;
 }
 
 .header {
@@ -19,23 +18,25 @@
 .titleBlock {
   display: flex;
   flex-direction: column;
-  gap: 0.22rem;
+  gap: 0.24rem;
 
   h3 {
     margin: 0;
-    font-size: 1.05rem;
-    font-weight: 600;
+    font-size: 0.88rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
     color: var(--ink-primary);
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.42rem;
 
     svg { color: var(--gold-luxury); }
   }
 }
 
 .subtitle {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -43,43 +44,41 @@
 .actions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.85rem;
   flex-wrap: wrap;
 }
 
 .btnGhost {
-  height: 34px;
-  padding: 0 0.75rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-  font-size: 0.82rem;
-  font-weight: 500;
+  border: none;
+  background: transparent;
+  padding: 0.25rem 0;
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   cursor: pointer;
+  transition: color 0.14s ease;
 
   svg { color: var(--gold-luxury); }
 
   &:hover:not(:disabled) {
-    border-color: var(--gold-border);
-    background: var(--gold-soft);
+    color: var(--ink-primary);
   }
 
-  &:disabled { opacity: 0.55; cursor: not-allowed; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .btnPrimary {
   height: 34px;
-  padding: 0 0.85rem;
-  border-radius: var(--radius-sm);
+  padding: 0 0.9rem;
+  border-radius: 8px;
   border: none;
   background: var(--gold-luxury);
   color: #FFFFFF;
   font-size: 0.82rem;
-  font-weight: 500;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -90,13 +89,12 @@
 }
 
 .configForm {
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-border);
-  border-radius: var(--radius-sm);
-  padding: 0.9rem 1rem;
+  background: var(--bg-canvas);
+  border-radius: 10px;
+  padding: 1rem 1.05rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.8rem;
 }
 
 .configGrid {
@@ -113,34 +111,34 @@
   gap: 0.28rem;
 
   label {
-    font-size: 0.78rem;
-    font-weight: 500;
+    font-size: 0.76rem;
+    font-weight: 600;
     color: var(--ink-secondary);
   }
 
   input {
     height: 38px;
     padding: 0 0.75rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    border: none;
     background: var(--bg-surface);
     color: var(--ink-primary);
     font-size: 0.92rem;
 
-    &:focus { outline: none; border-color: var(--gold-luxury); }
+    &:focus { outline: 2px solid var(--gold-luxury); }
   }
 }
 
 .togglesRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.85rem 1.15rem;
 
   label {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     color: var(--ink-primary);
     cursor: pointer;
 
@@ -151,29 +149,30 @@
 .formFoot {
   display: flex;
   justify-content: flex-end;
-  gap: 0.45rem;
+  align-items: center;
+  gap: 1rem;
 }
 
 .feedback {
   padding: 0.55rem 0.8rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.84rem;
-  font-weight: 500;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
 
-  &.ok { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
-  &.err { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
+  &.ok { background: var(--success-bg); color: var(--success); }
+  &.err { background: var(--danger-bg); color: var(--danger); }
 }
 
 .list {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.85rem;
 }
 
 .row {
   display: flex;
   flex-direction: column;
-  gap: 0.32rem;
+  gap: 0.35rem;
 }
 
 .rowTop {
@@ -181,7 +180,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 
   strong {
     font-weight: 600;
@@ -192,9 +191,10 @@
 .rowRight {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.55rem;
   font-variant-numeric: tabular-nums;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
+  font-weight: 600;
   color: var(--ink-secondary);
 }
 
@@ -202,25 +202,22 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.74rem;
-  font-weight: 600;
-  padding: 0.12rem 0.45rem;
-  border-radius: var(--radius-xs);
-  background: var(--success-bg);
+  font-size: 0.76rem;
+  font-weight: 700;
   color: var(--success);
 }
 
 .track {
   width: 100%;
-  height: 8px;
-  border-radius: var(--radius-xs);
-  background: var(--bg-subtle);
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
   overflow: hidden;
 }
 
 .fill {
   height: 100%;
-  border-radius: var(--radius-xs);
+  border-radius: 999px;
   background: var(--gold-luxury);
   transition: width 0.25s ease;
 
@@ -232,13 +229,12 @@
 .empty {
   margin: 0;
   padding: 0.75rem 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--ink-muted);
   text-align: center;
 }
 
 .historyBox {
-  border-top: 1px solid var(--border-subtle);
   padding-top: 0.75rem;
   display: flex;
   flex-direction: column;
@@ -246,8 +242,8 @@
 
   h4 {
     margin: 0;
-    font-size: 0.74rem;
-    font-weight: 600;
+    font-size: 0.72rem;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--ink-muted);
@@ -259,7 +255,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
 }
