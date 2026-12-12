@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { Routes, Route, Navigate, Link, useParams } from 'react-router-dom';
 import { Bug } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
-import { BACKEND_URL } from './services/api';
+import { BACKEND_URL, apiFetch } from './services/api';
 import { ROLES, canUseDinamo, isMaster, getDefaultRoute } from './config/roles';
 import ProtectedRoute from './components/Auth/ProtectedRoute';
 import Login from './components/Auth/Login';
@@ -43,6 +43,44 @@ export default function App() {
   const { session, profile, loading, isActive, toastMessage } = useAuth();
   const [dinamoOpen, setDinamoOpen] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
+
+  useEffect(() => {
+    const applyFontSize = (px) => {
+      const n = Number(px);
+      if (Number.isFinite(n) && n >= 12 && n <= 22) {
+        document.documentElement.style.fontSize = `${Math.round(n)}px`;
+        try {
+          localStorage.setItem('globals_ui_font_px', String(Math.round(n)));
+        } catch {
+          // Ignorar si storage no está disponible
+        }
+      }
+    };
+
+    try {
+      const cached = localStorage.getItem('globals_ui_font_px');
+      if (cached) applyFontSize(cached);
+    } catch {
+      // Ignorar
+    }
+
+    if (!session?.user?.id || !isActive) return undefined;
+
+    const loadUiPrefs = async () => {
+      try {
+        const res = await apiFetch('/api/ui-preferences', { timeoutMs: 8000 });
+        if (res?.fontSizePx) applyFontSize(res.fontSizePx);
+      } catch {
+        // Silencioso si el servidor está arrancando
+      }
+    };
+
+    loadUiPrefs();
+    window.addEventListener('globals:ui-prefs-changed', loadUiPrefs);
+    return () => {
+      window.removeEventListener('globals:ui-prefs-changed', loadUiPrefs);
+    };
+  }, [session?.user?.id, isActive]);
 
   useEffect(() => {
     const pingBackend = async () => {

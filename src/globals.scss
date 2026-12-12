@@ -22,6 +22,11 @@
   box-sizing: inherit;
 }
 
+h1, h2, h3, h4 {
+  text-transform: uppercase !important;
+  font-weight: 700 !important;
+}
+
 html, body {
   background-color: #f8fafc;
   background-image: 
@@ -37,10 +42,6 @@ html, body {
   box-sizing: border-box;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-}
-
-*, *::before, *::after {
-  box-sizing: inherit;
 }
 
 /* Scrollbar global suave (para webkit) */

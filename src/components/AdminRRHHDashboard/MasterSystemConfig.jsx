@@ -5,6 +5,16 @@ import styles from './MasterSystemConfig.module.scss';
 
 const VOICE_OPTIONS = ['Puck', 'Kore', 'Aoede', 'Charon', 'Fenrir', 'Zephyr'];
 
+const FONT_SIZE_OPTIONS = [
+  { value: 13, label: '13 px · Muy pequeña' },
+  { value: 14, label: '14 px · Compacta' },
+  { value: 15, label: '15 px · Media' },
+  { value: 16, label: '16 px · Estándar' },
+  { value: 17, label: '17 px · Grande' },
+  { value: 18, label: '18 px · Muy grande' },
+  { value: 20, label: '20 px · Extra grande' }
+];
+
 function listToLines(list) {
   return Array.isArray(list) ? list.join('\n') : '';
 }
@@ -34,6 +44,9 @@ export default function MasterSystemConfig() {
   const [waBotActivo, setWaBotActivo] = useState(true);
   const [notifsWaActivas, setNotifsWaActivas] = useState(true);
   const [notifsPushActivas, setNotifsPushActivas] = useState(true);
+  const [fontSizeDefault, setFontSizeDefault] = useState(16);
+  const [fontSizesByUser, setFontSizesByUser] = useState({});
+  const [usersList, setUsersList] = useState([]);
 
   const hydrate = (cfg) => {
     if (!cfg) return;
@@ -48,13 +61,20 @@ export default function MasterSystemConfig() {
     setWaBotActivo(cfg.whatsapp_bot_activo !== false);
     setNotifsWaActivas(cfg.notificaciones_wa_activas !== false);
     setNotifsPushActivas(cfg.notificaciones_push_activas !== false);
+    setFontSizeDefault(cfg.ui_font_size_default || 16);
+    setFontSizesByUser(cfg.ui_font_sizes_by_user || {});
   };
 
   useEffect(() => {
     let mounted = true;
-    apiFetch('/api/admin/system-config')
-      .then((res) => {
-        if (mounted && res?.config) hydrate(res.config);
+    Promise.all([
+      apiFetch('/api/admin/system-config'),
+      apiFetch('/api/admin/users').catch(() => ({ users: [] }))
+    ])
+      .then(([cfgRes, usersRes]) => {
+        if (!mounted) return;
+        if (cfgRes?.config) hydrate(cfgRes.config);
+        setUsersList((usersRes?.users || []).filter((u) => u.activo && u.rol !== 'pendiente'));
       })
       .catch((err) => {
         if (mounted) setMessage({ type: 'error', text: err.message });
@@ -64,6 +84,18 @@ export default function MasterSystemConfig() {
       });
     return () => { mounted = false; };
   }, []);
+
+  const handleUserFontChange = (uid, rawVal) => {
+    setFontSizesByUser((prev) => {
+      const next = { ...prev };
+      if (!rawVal) {
+        delete next[uid];
+      } else {
+        next[uid] = Number(rawVal);
+      }
+      return next;
+    });
+  };
 
   const buildPayload = () => ({
     gemini_models: linesToList(geminiText),
@@ -76,7 +108,9 @@ export default function MasterSystemConfig() {
     ai_timeout_seconds: Number(timeoutSec) || 10,
     whatsapp_bot_activo: waBotActivo,
     notificaciones_wa_activas: notifsWaActivas,
-    notificaciones_push_activas: notifsPushActivas
+    notificaciones_push_activas: notifsPushActivas,
+    ui_font_size_default: Number(fontSizeDefault) || 16,
+    ui_font_sizes_by_user: fontSizesByUser
   });
 
   const handleSave = async (e) => {
@@ -89,6 +123,7 @@ export default function MasterSystemConfig() {
         body: JSON.stringify(buildPayload())
       });
       if (res?.config) hydrate(res.config);
+      window.dispatchEvent(new CustomEvent('globals:ui-prefs-changed'));
       setMessage({ type: 'ok', text: 'Configuración guardada y activa en el servidor.' });
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'No se pudo guardar.' });
@@ -240,6 +275,56 @@ export default function MasterSystemConfig() {
             />
           </label>
         </div>
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <div>
+            <h2>Tamaño de fuente de la app</h2>
+            <p>Define el tamaño base para todos y ajusta tamaños específicos por usuario.</p>
+          </div>
+        </div>
+
+        <div className={styles.gridTwo}>
+          <label className={styles.field}>
+            <span>Tamaño global por defecto</span>
+            <select
+              value={fontSizeDefault}
+              onChange={(e) => setFontSizeDefault(Number(e.target.value))}
+            >
+              {FONT_SIZE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {usersList.length > 0 && (
+          <div className={styles.userFontList}>
+            {usersList.map((u) => (
+              <div key={u.id} className={styles.userFontRow}>
+                <div className={styles.userFontInfo}>
+                  <strong>{u.nombre || u.email}</strong>
+                  <span>{u.cargo || u.rol}</span>
+                </div>
+                <select
+                  value={fontSizesByUser[u.id] || ''}
+                  onChange={(e) => handleUserFontChange(u.id, e.target.value)}
+                  aria-label={`Tamaño de fuente para ${u.nombre || u.email}`}
+                >
+                  <option value="">Usar global ({fontSizeDefault} px)</option>
+                  {FONT_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className={styles.section}>

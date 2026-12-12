@@ -446,12 +446,12 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  cursor: pointer;
 }
 
 .title {
   font-size: 0.97rem;
-  font-weight: 600;
+  font-weight: 700;
+  text-transform: uppercase;
   color: var(--ink-primary);
   line-height: 1.35;
   word-break: break-word;
@@ -725,4 +725,138 @@
 
   &:hover:not(:disabled) { background: var(--gold-hover); }
   &:disabled { opacity: 0.5; }
+}
+
+.voiceBtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  border: none;
+  background: var(--gold-soft);
+  color: var(--gold-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--gold-luxury);
+    color: #FFFFFF;
+  }
+
+  &.voiceRecording {
+    background: #D64545;
+    color: #FFFFFF;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+.voiceBanner {
+  background: var(--bg-surface);
+  border-radius: 8px;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.84rem;
+  color: var(--ink-primary);
+}
+
+.voiceBannerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.voiceRecDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #D64545;
+  flex-shrink: 0;
+  animation: pulseDot 1s ease-in-out infinite;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.82); }
+}
+
+.voiceCancelBtn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  margin-left: auto;
+
+  &:hover { color: var(--danger); }
+}
+
+.voiceErrText {
+  color: var(--danger);
+  font-size: 0.83rem;
+}
+
+.voiceFeedbackText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+
+  strong {
+    font-size: 0.85rem;
+    color: #1E874B;
+  }
+
+  span {
+    font-size: 0.77rem;
+    color: var(--ink-muted);
+  }
+}
+
+.toggleConfirmBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.toggleConfirmYes {
+  height: 26px;
+  padding: 0 0.7rem;
+  border: none;
+  border-radius: 6px;
+  background: #1E874B;
+  color: #FFFFFF;
+  font-size: 0.77rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover { opacity: 0.92; }
+}
+
+.toggleConfirmNo {
+  height: 26px;
+  padding: 0 0.55rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.77rem;
+  cursor: pointer;
+
+  &:hover { color: var(--ink-primary); }
 }

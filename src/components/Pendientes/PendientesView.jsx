@@ -9,11 +9,16 @@ import {
   AlignLeft,
   ImagePlus,
   User,
-  ClipboardList
+  ClipboardList,
+  Mic,
+  Square,
+  Loader2
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin, isBoardManager, ROLES } from '../../config/roles';
+import { isSuperAdmin, isBoardManager, canUseDinamo, ROLES } from '../../config/roles';
+import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
+import { sendDinamoMessage } from '../../services/ai/dinamoService';
 import TopHeader from '../TopHeader/TopHeader';
 import ImageLightbox from '../Common/ImageLightbox';
 import LevantamientoEditorModal from '../Levantamientos/LevantamientoEditorModal';
@@ -38,6 +43,7 @@ export default function PendientesView() {
   const userId = session?.user?.id;
   const canAssignResponsable = isSuperAdmin(profile?.rol);
   const canConvertLev = isBoardManager(profile?.rol);
+  const showVoiceDinamo = canUseDinamo(profile?.rol);
 
   const [tasks, setTasks] = useState([]);
   const [profiles, setProfiles] = useState([]);
@@ -73,6 +79,9 @@ export default function PendientesView() {
   const editFileInputRef = useRef(null);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmToggleId, setConfirmToggleId] = useState(null);
+  const [voiceProcessing, setVoiceProcessing] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState(null); // { heard, reply, isError }
   const [lightboxImage, setLightboxImage] = useState(null);
   const [activeLevModal, setActiveLevModal] = useState(null);
 
@@ -245,7 +254,38 @@ export default function PendientesView() {
     }
   };
 
+  const handleVoiceTranscript = useCallback(async (spokenText) => {
+    const clean = String(spokenText || '').trim();
+    if (!clean) return;
+    setVoiceProcessing(true);
+    setVoiceFeedback({ heard: clean, reply: 'Dinamo procesando...', isError: false });
+    try {
+      const reply = await sendDinamoMessage(
+        `[Contexto: el usuario está en la vista Pendientes dictando una orden sobre pendientes] ${clean}`
+      );
+      setVoiceFeedback({ heard: clean, reply, isError: false });
+      await loadTasks();
+    } catch (err) {
+      setVoiceFeedback({
+        heard: clean,
+        reply: err.message || 'No se pudo procesar la orden por voz.',
+        isError: true
+      });
+    } finally {
+      setVoiceProcessing(false);
+    }
+  }, [loadTasks]);
+
+  const {
+    isListening: voiceListening,
+    transcript: voiceStatusText,
+    error: voiceError,
+    startListening: startVoice,
+    stopListening: stopVoice
+  } = useVoiceRecognition(handleVoiceTranscript);
+
   const handleToggle = async (task) => {
+    setConfirmToggleId(null);
     const nextDone = !task.completado;
     const optimistic = {
       ...task,
@@ -523,6 +563,29 @@ export default function PendientesView() {
               <AlignLeft size={16} />
             </button>
 
+            {showVoiceDinamo && (
+              <button
+                type="button"
+                className={`${styles.voiceBtn} ${voiceListening ? styles.voiceRecording : ''}`}
+                onClick={() => {
+                  setVoiceFeedback(null);
+                  if (voiceListening) stopVoice(false);
+                  else startVoice();
+                }}
+                disabled={creating || voiceProcessing}
+                title={voiceListening ? 'Detener y enviar a Dinamo' : 'Dictar pendiente con Dinamo'}
+                aria-label={voiceListening ? 'Detener grabación' : 'Dictar pendiente con Dinamo'}
+              >
+                {voiceProcessing ? (
+                  <Loader2 size={16} className={styles.spin} />
+                ) : voiceListening ? (
+                  <Square size={14} fill="currentColor" />
+                ) : (
+                  <Mic size={16} />
+                )}
+              </button>
+            )}
+
             <button
               type="submit"
               className={styles.addBtn}
@@ -532,6 +595,44 @@ export default function PendientesView() {
               <span>{creating ? 'Guardando...' : 'Agregar'}</span>
             </button>
           </div>
+
+          {showVoiceDinamo && (voiceListening || voiceProcessing || voiceFeedback || voiceError) && (
+            <div className={styles.voiceBanner}>
+              {voiceListening ? (
+                <div className={styles.voiceBannerRow}>
+                  <span className={styles.voiceRecDot} />
+                  <span>Escuchando... dicta la tarea (ej. &ldquo;Kristian, revisar valla el lunes&rdquo;) y toca detener.</span>
+                  <button type="button" className={styles.voiceCancelBtn} onClick={() => stopVoice(true)}>
+                    Cancelar
+                  </button>
+                </div>
+              ) : voiceError ? (
+                <div className={styles.voiceBannerRow}>
+                  <span className={styles.voiceErrText}>{voiceError}</span>
+                </div>
+              ) : voiceProcessing ? (
+                <div className={styles.voiceBannerRow}>
+                  <Loader2 size={14} className={styles.spin} />
+                  <span>{voiceFeedback?.heard ? `“${voiceFeedback.heard}” — procesando con Dinamo...` : voiceStatusText || 'Transcribiendo...'}</span>
+                </div>
+              ) : voiceFeedback ? (
+                <div className={styles.voiceBannerRow}>
+                  <div className={styles.voiceFeedbackText}>
+                    <strong>{voiceFeedback.reply.replace(/\*\*/g, '')}</strong>
+                    {voiceFeedback.heard && <span>Escuchado: &ldquo;{voiceFeedback.heard}&rdquo;</span>}
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    onClick={() => setVoiceFeedback(null)}
+                    aria-label="Cerrar aviso"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
 
           {showSecondarySelects && (
             <div className={styles.extrasRow}>
@@ -628,6 +729,7 @@ export default function PendientesView() {
               const deadlineLabel = formatTaskDeadline(task.fecha_limite, task.completado);
               const isEditing = editingId === task.id;
               const isConfirmingDel = confirmDeleteId === task.id;
+              const isConfirmingToggle = confirmToggleId === task.id;
               const images = Array.isArray(task.imagenes) ? task.imagenes : [];
               const showAssignee =
                 Boolean(task.responsable_nombre) &&
@@ -781,15 +883,38 @@ export default function PendientesView() {
                   <button
                     type="button"
                     className={`${styles.checkBtn} ${task.completado ? styles.checked : ''}`}
-                    onClick={() => handleToggle(task)}
-                    aria-label={task.completado ? 'Marcar como pendiente' : 'Marcar como completada'}
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      setConfirmToggleId((prev) => (prev === task.id ? null : task.id));
+                    }}
+                    aria-label={task.completado ? 'Reabrir pendiente' : 'Marcar como completado'}
                   >
                     {task.completado && <Check size={13} strokeWidth={2.6} />}
                   </button>
 
-                  <div className={styles.body} onClick={() => handleToggle(task)}>
+                  <div className={styles.body}>
                     <span className={styles.title}>{task.titulo}</span>
                     {task.descripcion && <span className={styles.desc}>{task.descripcion}</span>}
+
+                    {isConfirmingToggle && (
+                      <div className={styles.toggleConfirmBar}>
+                        <span>{task.completado ? '¿Marcar de nuevo como pendiente?' : '¿Confirmar que esta tarea está lista?'}</span>
+                        <button
+                          type="button"
+                          className={styles.toggleConfirmYes}
+                          onClick={() => handleToggle(task)}
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.toggleConfirmNo}
+                          onClick={() => setConfirmToggleId(null)}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
 
                     {hasMetaLine && (
                       <div className={styles.metaLine}>
