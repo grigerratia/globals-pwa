@@ -356,15 +356,24 @@
   @media (max-width: 860px) { display: none; }
 }
 
-.mobileOnlySection {
-  display: none;
-  @media (max-width: 860px) { display: flex; }
-}
-
 .block {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+
+  &.mobileOnlySection {
+    display: none;
+
+    @media (max-width: 860px) {
+      display: flex;
+
+      .encargadoTag,
+      .addEncargadoBox select,
+      .addEncargadoBox input {
+        background: var(--bg-surface);
+      }
+    }
+  }
 }
 
 .blockHeader {
@@ -986,6 +995,63 @@
 .emptyInline {
   font-size: 0.82rem;
   color: var(--ink-muted);
+}
+
+.addEncargadoBox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+
+  select, input {
+    width: 100%;
+    height: 36px;
+    padding: 0 0.75rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-size: 0.83rem;
+    font-family: inherit;
+
+    &:focus {
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(242, 151, 24, 0.25);
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+  }
+
+  button {
+    width: 100%;
+    height: 36px;
+    padding: 0 0.85rem;
+    border: none;
+    border-radius: 8px;
+    background: var(--gold-soft);
+    color: var(--gold-text);
+    font-size: 0.83rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+
+    &:hover:not(:disabled) {
+      background: var(--gold-luxury);
+      color: #FFFFFF;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
 }
 
 .railAction {

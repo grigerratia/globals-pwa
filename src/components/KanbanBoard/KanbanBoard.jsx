@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { isBoardManager } from '../../config/roles';
+import { isBoardManager, isSuperAdmin } from '../../config/roles';
 import { Archive, Trash2, MoreVertical, Plus, X, Search, Clock, User, List } from 'lucide-react';
 import {
   DndContext,
@@ -65,6 +65,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   const rol = profile?.rol;
   const userId = session?.user?.id;
   const canManageBoard = isBoardManager(rol);
+  const canEditColumns = isSuperAdmin(rol);
 
   const [estados, setEstados] = useState([]);
   const [columnas, setColumnas] = useState([]);
@@ -350,6 +351,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const agregarColumnaSubmit = async (nombre, dias_defecto = 7) => {
+    if (!canEditColumns) return;
     const cleanName = String(nombre || '').trim();
     if (!cleanName) return;
 
@@ -402,6 +404,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const handleUpdateColumna = async (oldName, newName) => {
+    if (!canEditColumns) return;
     const cleanName = String(newName || '').trim();
     if (!cleanName || cleanName === oldName) return;
 
@@ -459,6 +462,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const handleDeleteColumna = async (nombre) => {
+    if (!canEditColumns) return;
     if (nombre === 'Archivado') return;
 
     const activeRemaining = estados.filter((e) => e !== nombre && e !== 'Archivado');
@@ -526,6 +530,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     const type = active.data.current?.type;
 
     if (type === 'Column') {
+      if (!canEditColumns) return;
       const col = columnas.find((c) => c.estadoOriginal === active.id);
       setColumnaActiva(col);
       return;
@@ -586,6 +591,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     const type = active.data.current?.type;
 
     if (type === 'Column') {
+      if (!canEditColumns) return;
       const overColName = estados.includes(over.id) ? over.id : encontrarEstadoPorId(over.id);
       if (!overColName || active.id === overColName) return;
       if (active.id === 'Archivado' || overColName === 'Archivado') return;
@@ -877,15 +883,15 @@ export default function KanbanBoard({ session: sessionProp }) {
                     idEstado={col.estadoOriginal}
                     onAddProject={() => setAddProjectColumnId(col.estadoOriginal)}
                     onCardClick={setProyectoDetalleId}
-                    canManageBoard={canManageBoard}
-                    onRenameColumn={handleUpdateColumna}
-                    onDeleteColumn={handleDeleteColumna}
+                    canManageBoard={canEditColumns}
+                    onRenameColumn={canEditColumns ? handleUpdateColumna : undefined}
+                    onDeleteColumn={canEditColumns ? handleDeleteColumna : undefined}
                   />
                 ))}
               </SortableContext>
             )}
 
-            {!isFiltering && canManageBoard && (
+            {!isFiltering && canEditColumns && (
               <button className={styles.botonAgregarColumna} onClick={() => setIsAddColumnOpen(true)}>
                 <Plus size={20} /> Añadir columna
               </button>
