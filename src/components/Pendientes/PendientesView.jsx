@@ -105,7 +105,11 @@ export default function PendientesView() {
   const loadContext = useCallback(async () => {
     if (!userId) return;
     try {
-      const ctx = await fetchPendientesContext({ includeProfiles: canAssignResponsable });
+      const ctx = await fetchPendientesContext({
+        includeProfiles: canAssignResponsable,
+        userId,
+        canSeeAll: canAssignResponsable
+      });
       setLevantamientos(ctx.levantamientos);
       if (canAssignResponsable) setProfiles(ctx.profiles);
     } catch {
@@ -119,7 +123,11 @@ export default function PendientesView() {
 
     Promise.all([
       fetchPendientes(userId),
-      fetchPendientesContext({ includeProfiles: canAssignResponsable })
+      fetchPendientesContext({
+        includeProfiles: canAssignResponsable,
+        userId,
+        canSeeAll: canAssignResponsable
+      })
     ])
       .then(([data, ctx]) => {
         if (!mounted) return;

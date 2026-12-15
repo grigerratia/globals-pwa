@@ -87,13 +87,18 @@ export const canAccessPropuestas = (rol) =>
 export const canAccessAdminRRHH = (rol) =>
   [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.ADMIN_RRHH].includes(rol);
 
-export const canAccessDashboard = (rol) => isBoardManager(rol);
+export const canAccessDashboard = (rol) => isSuperAdmin(rol);
 
 export const canAccessCotizador = (rol) =>
   isBoardManager(rol) || rol === ROLES.VENTAS;
 
 export const canAccessLeads = (rol) =>
-  isBoardManager(rol) || rol === ROLES.VENTAS;
+  [
+    ROLES.MASTER,
+    ROLES.DIRECCION_GENERAL,
+    ROLES.DIRECTOR_COMERCIAL,
+    ROLES.GERENTE_OPERACIONES
+  ].includes(rol);
 
 export const canAccessWhatsAppAdmin = (rol) =>
   [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);

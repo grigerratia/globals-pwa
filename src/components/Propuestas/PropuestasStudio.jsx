@@ -14,6 +14,7 @@ import PropuestaDetailModal from './PropuestaDetailModal';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES, isPropuestaApprover } from '../../config/roles';
+import { canSeeAllData, isUserRelatedToPropuesta } from '../../utils/visibility';
 import { fetchPropuestasData, PROPUESTA_ESTADOS } from '../../services/propuestasService';
 import { matchesFuzzy } from '../../utils/fuzzySearch';
 import styles from './PropuestasStudio.module.scss';
@@ -66,8 +67,9 @@ function formatStackedDate(fechaLimite, createdAt, estado, prioridad) {
 export default function PropuestasStudio() {
   const { session, profile } = useAuth();
   const rol = profile?.rol;
+  const userId = session?.user?.id;
   const canCreate = isPropuestaApprover(rol) || rol === ROLES.VENTAS;
-  const canFilterDesigner = isPropuestaApprover(rol) || rol === ROLES.ASISTENTE_OPERACIONES;
+  const canFilterDesigner = canSeeAllData(rol);
 
   const [propuestas, setPropuestas] = useState([]);
   const [disenadores, setDisenadores] = useState([]);
@@ -83,7 +85,7 @@ export default function PropuestasStudio() {
   const loadData = useCallback(async () => {
     try {
       const { propuestas: propsList, disenadores: disList } = await fetchPropuestasData();
-      setPropuestas(propsList);
+      setPropuestas(propsList.filter((p) => isUserRelatedToPropuesta(p, { userId, rol })));
       setDisenadores(disList);
       setError('');
     } catch (err) {
@@ -91,14 +93,14 @@ export default function PropuestasStudio() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId, rol]);
 
   useEffect(() => {
     let active = true;
     fetchPropuestasData()
       .then(({ propuestas: propsList, disenadores: disList }) => {
         if (!active) return;
-        setPropuestas(propsList);
+        setPropuestas(propsList.filter((p) => isUserRelatedToPropuesta(p, { userId, rol })));
         setDisenadores(disList);
         setError('');
       })
@@ -118,7 +120,7 @@ export default function PropuestasStudio() {
       active = false;
       supabase.removeChannel(channel);
     };
-  }, [loadData]);
+  }, [loadData, userId, rol]);
 
   const counts = useMemo(() => {
     const activas = propuestas.filter((p) =>

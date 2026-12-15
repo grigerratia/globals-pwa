@@ -4,6 +4,7 @@ import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { isBoardManager, isSuperAdmin } from '../../config/roles';
+import { isUserAssignedToProject } from '../../utils/visibility';
 import { Archive, Trash2, MoreVertical, Plus, X, Search, Clock, User, List } from 'lucide-react';
 import {
   DndContext,
@@ -64,6 +65,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   const session = sessionProp || ctxSession;
   const rol = profile?.rol;
   const userId = session?.user?.id;
+  const userEmail = session?.user?.email || profile?.email || '';
   const canManageBoard = isBoardManager(rol);
   const canEditColumns = isSuperAdmin(rol);
 
@@ -157,8 +159,12 @@ export default function KanbanBoard({ session: sessionProp }) {
     const { data, error } = await supabase.from('proyectos').select('*');
     if (error || ignore) return;
 
+    const visibleData = (data || []).filter((p) =>
+      isUserAssignedToProject(p, { userId, email: userEmail, rol })
+    );
+
     const agrupados = estadosActuales.map((estado) => {
-      const proyectosEnEstado = data.filter((p) => p.estado === estado).sort((a, b) => a.orden - b.orden);
+      const proyectosEnEstado = visibleData.filter((p) => p.estado === estado).sort((a, b) => a.orden - b.orden);
       const proyectosMapeados = proyectosEnEstado.map((p) => {
         const fechaUltima = new Date(p.fecha_ultima_actualizacion || p.fecha_creacion);
         const hoy = new Date();
@@ -172,7 +178,7 @@ export default function KanbanBoard({ session: sessionProp }) {
       setColumnas(agrupados);
       setCargando(false);
     }
-  }, []);
+  }, [userId, userEmail, rol]);
 
   useEffect(() => {
     let ignore = false;
@@ -761,14 +767,16 @@ export default function KanbanBoard({ session: sessionProp }) {
                     {showArchived ? 'Ocultar Archivados' : 'Archivados'}
                   </span>
                 </button>
-                <button
-                  className={styles.btnArchive}
-                  style={{ color: 'var(--danger)' }}
-                  onClick={() => setShowCancelados(true)}
-                >
-                  <Trash2 size={18} />
-                  <span className={styles.hideOnMobile}>Cancelados</span>
-                </button>
+                {canEditColumns && (
+                  <button
+                    className={styles.btnArchive}
+                    style={{ color: 'var(--danger)' }}
+                    onClick={() => setShowCancelados(true)}
+                  >
+                    <Trash2 size={18} />
+                    <span className={styles.hideOnMobile}>Cancelados</span>
+                  </button>
+                )}
               </div>
               <div className={styles.mobileToolbarActions}>
                 <button className={styles.btnMobileMenu} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} title="Menú">
@@ -780,10 +788,12 @@ export default function KanbanBoard({ session: sessionProp }) {
                       <Archive size={16} />
                       {showArchived ? 'Ocultar Archivados' : 'Ver Archivados'}
                     </button>
-                    <button style={{ color: '#ef4444' }} onClick={() => { setShowCancelados(true); setIsMobileMenuOpen(false); }}>
-                      <Trash2 size={16} />
-                      Ver Cancelados
-                    </button>
+                    {canEditColumns && (
+                      <button style={{ color: '#ef4444' }} onClick={() => { setShowCancelados(true); setIsMobileMenuOpen(false); }}>
+                        <Trash2 size={16} />
+                        Ver Cancelados
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

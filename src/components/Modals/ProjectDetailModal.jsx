@@ -2,6 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { formatDateVE, formatDateTimeVE } from '../../utils/kanbanRules';
 import { useAuth } from '../../context/AuthContext';
 import { isBoardManager, isMaster as isMasterRol } from '../../config/roles';
+import {
+  isUserAssignedToProject,
+  isUserRelatedToLevantamiento
+} from '../../utils/visibility';
 import { supabase } from '../../supabase';
 import {
   X,
@@ -423,7 +427,11 @@ export default function ProjectDetailModal({
     setShowLinkPicker(true);
     try {
       const list = await fetchUnlinkedLevantamientos();
-      setAvailableLevs(list);
+      setAvailableLevs(
+        list.filter((l) =>
+          isUserRelatedToLevantamiento(l, { userId: session?.user?.id, rol: authProfile?.rol })
+        )
+      );
     } catch {
       setAvailableLevs([]);
     }
@@ -603,6 +611,24 @@ export default function ProjectDetailModal({
       <div className={styles.overlay} onClick={onClose}>
         <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
           <div className={styles.loadingWrap}>Cargando trabajo...</div>
+        </div>
+      </div>
+    );
+  }
+
+  const canViewProject = isUserAssignedToProject(proyecto, {
+    userId: session?.user?.id,
+    email: session?.user?.email || authProfile?.email || '',
+    rol: authProfile?.rol
+  });
+
+  if (!canViewProject) {
+    return (
+      <div className={styles.overlay} onClick={onClose}>
+        <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+          <div className={styles.loadingWrap}>
+            No tienes acceso a este trabajo porque no estás asignado como encargado.
+          </div>
         </div>
       </div>
     );

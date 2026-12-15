@@ -13,6 +13,7 @@ import {
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES, isBoardManager } from '../../config/roles';
+import { isUserRelatedToLevantamiento } from '../../utils/visibility';
 import TopHeader from '../TopHeader/TopHeader';
 import LevantamientoEditorModal from './LevantamientoEditorModal';
 import {
@@ -54,10 +55,13 @@ function formatStackedDate(iso) {
 export default function LevantamientosHub() {
   const { session, profile, isOnline } = useAuth();
   const rol = profile?.rol;
+  const userId = session?.user?.id;
   const canConvert = isBoardManager(rol) || rol === ROLES.VENTAS;
   const canDeleteAdmin = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
 
-  const [onlineItems, setOnlineItems] = useState(() => getCachedOnlineLevantamientos());
+  const [onlineItems, setOnlineItems] = useState(() =>
+    getCachedOnlineLevantamientos().filter((item) => isUserRelatedToLevantamiento(item, { userId, rol }))
+  );
   const [offlineItems, setOfflineItems] = useState([]);
   const [empleados, setEmpleados] = useState(() => getCachedEmpleados());
   const [disenadores, setDisenadores] = useState([]);
@@ -83,8 +87,11 @@ export default function LevantamientosHub() {
         fetchPropuestasData().catch(() => ({ profiles: [], disenadores: [] }))
       ]);
 
-      setOnlineItems(levData);
-      cacheOnlineLevantamientos(levData);
+      const visibleLevs = (levData || []).filter((item) =>
+        isUserRelatedToLevantamiento(item, { userId, rol })
+      );
+      setOnlineItems(visibleLevs);
+      cacheOnlineLevantamientos(visibleLevs);
 
       if (propBundle?.profiles?.length) {
         const activeEmps = propBundle.profiles.filter((p) => p.rol !== 'pendiente');
@@ -97,7 +104,7 @@ export default function LevantamientosHub() {
     } catch (err) {
       console.warn('[Levantamientos] Usando caché local:', err.message);
     }
-  }, [loadOffline]);
+  }, [loadOffline, userId, rol]);
 
   useEffect(() => {
     let active = true;
@@ -144,9 +151,13 @@ export default function LevantamientosHub() {
     const overriddenIds = new Set(
       offlineItems.map((o) => o.existingId).filter(Boolean).map(String)
     );
-    const dedupedOnline = onlineItems.filter((item) => !overriddenIds.has(String(item.id)));
+    const dedupedOnline = onlineItems.filter(
+      (item) =>
+        !overriddenIds.has(String(item.id)) &&
+        isUserRelatedToLevantamiento(item, { userId, rol })
+    );
     return [...offlineItems, ...dedupedOnline];
-  }, [offlineItems, onlineItems]);
+  }, [offlineItems, onlineItems, userId, rol]);
 
   const counts = useMemo(() => {
     let pendiente = 0;

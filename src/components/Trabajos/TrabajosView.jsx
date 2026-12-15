@@ -12,7 +12,8 @@ import {
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isBoardManager } from '../../config/roles';
+import { ROLES, isBoardManager, isSuperAdmin } from '../../config/roles';
+import { isUserAssignedToProject } from '../../utils/visibility';
 import { extractSearchableText, matchesFuzzy } from '../../utils/fuzzySearch';
 import { logAudit } from '../../utils/audit';
 import TopHeader from '../TopHeader/TopHeader';
@@ -106,8 +107,10 @@ export default function TrabajosView() {
   const { session, profile } = useAuth();
   const navigate = useNavigate();
   const rol = profile?.rol;
+  const userId = session?.user?.id;
+  const userEmail = session?.user?.email || profile?.email || '';
   const canCreate = isBoardManager(rol) || rol === ROLES.VENTAS;
-  const canManage = isBoardManager(rol);
+  const canManage = isSuperAdmin(rol);
 
   const [proyectos, setProyectos] = useState([]);
   const [estados, setEstados] = useState(DEFAULT_ESTADOS);
@@ -133,14 +136,17 @@ export default function TrabajosView() {
         setEstados(colsRes.data.map((c) => c.nombre));
       }
       if (proysRes.error) throw proysRes.error;
-      setProyectos((proysRes.data || []).map((p) => ({ ...p, dias: calcDays(p) })));
+      const visibleProys = (proysRes.data || []).filter((p) =>
+        isUserAssignedToProject(p, { userId, email: userEmail, rol })
+      );
+      setProyectos(visibleProys.map((p) => ({ ...p, dias: calcDays(p) })));
       setError('');
     } catch (err) {
       setError(err.message || 'No se pudieron cargar los trabajos.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId, userEmail, rol]);
 
   useEffect(() => {
     let mounted = true;
@@ -155,7 +161,10 @@ export default function TrabajosView() {
           setEstados(colsRes.data.map((c) => c.nombre));
         }
         if (proysRes.error) throw proysRes.error;
-        setProyectos((proysRes.data || []).map((p) => ({ ...p, dias: calcDays(p) })));
+        const visibleProys = (proysRes.data || []).filter((p) =>
+          isUserAssignedToProject(p, { userId, email: userEmail, rol })
+        );
+        setProyectos(visibleProys.map((p) => ({ ...p, dias: calcDays(p) })));
         setError('');
       })
       .catch((err) => {
@@ -178,7 +187,7 @@ export default function TrabajosView() {
       window.removeEventListener('globals:proyectos-changed', onLocalChange);
       supabase.removeChannel(channel);
     };
-  }, [fetchData]);
+  }, [fetchData, userId, userEmail, rol]);
 
   const handleAddProject = async (nuevoProyectoData) => {
     let encargados = nuevoProyectoData.encargados || [];

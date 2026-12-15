@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, X, Folder, User, DollarSign, FileText } from 'lucide-react';
 import { supabase } from '../../supabase';
+import { useAuth } from '../../context/AuthContext';
+import { isUserAssignedToProject } from '../../utils/visibility';
 import { extractSearchableText, scoreFuzzyMatch } from '../../utils/fuzzySearch';
 import styles from './GlobalSearch.module.scss';
 
@@ -10,10 +12,13 @@ const cleanNotesPreview = (text) =>
     .trim();
 
 const GlobalSearch = ({ onResultClick }) => {
+  const { session, profile } = useAuth();
+  const userId = session?.user?.id;
+  const userEmail = session?.user?.email || profile?.email || '';
+  const rol = profile?.rol;
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [allProjects, setAllProjects] = useState([]);
-  const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const wrapperRef = useRef(null);
 
@@ -22,10 +27,12 @@ const GlobalSearch = ({ onResultClick }) => {
     const { data, error } = await supabase.from('proyectos').select('*');
     if (!error && data) {
       setAllProjects(
-        data.map((p) => ({
-          ...p,
-          _searchText: extractSearchableText(p)
-        }))
+        data
+          .filter((p) => isUserAssignedToProject(p, { userId, email: userEmail, rol }))
+          .map((p) => ({
+            ...p,
+            _searchText: extractSearchableText(p)
+          }))
       );
     }
     setLoading(false);
@@ -46,24 +53,13 @@ const GlobalSearch = ({ onResultClick }) => {
     if (searchTerm) setIsOpen(true);
   };
 
-  useEffect(() => {
-    if (!searchTerm.trim()) {
-      setResults([]);
-      return;
-    }
-
-    setLoading(true);
-    const timer = setTimeout(() => {
-      const matches = allProjects
-        .map((p) => ({ project: p, score: scoreFuzzyMatch(p._searchText, searchTerm) }))
-        .filter((item) => item.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .map((item) => item.project);
-      setResults(matches);
-      setLoading(false);
-    }, 120);
-
-    return () => clearTimeout(timer);
+  const results = useMemo(() => {
+    if (!searchTerm.trim()) return [];
+    return allProjects
+      .map((p) => ({ project: p, score: scoreFuzzyMatch(p._searchText, searchTerm) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.project);
   }, [searchTerm, allProjects]);
 
   return (

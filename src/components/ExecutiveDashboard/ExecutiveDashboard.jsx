@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, canAccessPropuestas } from '../../config/roles';
+import { ROLES, canAccessPropuestas, canAccessLeads } from '../../config/roles';
+import {
+  canSeeAllData,
+  isUserAssignedToProject
+} from '../../utils/visibility';
 import { listOfflineLevantamientos } from '../../utils/offlineLevantamientos';
 import styles from './ExecutiveDashboard.module.scss';
 import GlobalSearch from '../GlobalSearch/GlobalSearch';
@@ -60,17 +64,16 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
   const [showAllLogs, setShowAllLogs] = useState(false);
 
   const rol = profile?.rol;
+  const userEmail = session?.user?.email || profile?.email || '';
+  const seesAll = canSeeAllData(rol);
   const showDisenoCard = canAccessPropuestas(rol);
-  const showLeadsInsteadOfLev = [
-    ROLES.DIRECTOR_COMERCIAL,
-    ROLES.GERENTE_OPERACIONES,
-    ROLES.ASISTENTE_OPERACIONES
-  ].includes(rol);
+  const showLeadsInsteadOfLev =
+    canAccessLeads(rol) && [ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
   const showEquipoCard = rol === ROLES.ADMIN_RRHH;
 
   const fetchLogs = useCallback(async () => {
     try {
-      const { data: logs, error } = await supabase
+      let query = supabase
         .from('audit_logs')
         .select('*')
         .neq('accion', 'Inició sesión')
@@ -78,21 +81,39 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
         .not('accion', 'ilike', 'WARN%')
         .order('created_at', { ascending: false })
         .limit(25);
+      if (!seesAll && userId) {
+        query = query.eq('usuario_id', userId);
+      }
+      const { data: logs, error } = await query;
       if (!error && logs) setAuditLogs(logs.filter(isValidActivityLog));
     } catch (err) {
       console.warn('Error en fetchLogs:', err);
     }
-  }, []);
+  }, [seesAll, userId]);
 
   const refreshCounts = useCallback(async () => {
     try {
+      const levQuery = () => {
+        let q = supabase.from('levantamientos').select('id, estado, responsable_id, creado_por').neq('estado', 'archivado');
+        if (!seesAll && userId) {
+          q = q.or(`responsable_id.eq.${userId},creado_por.eq.${userId}`);
+        }
+        return q;
+      };
+
+      const propQuery = () => {
+        let q = supabase
+          .from('propuestas_diseno')
+          .select('id, disenador_id, creado_por')
+          .not('estado', 'in', '("convertido_proyecto","rechazado_cliente")');
+        if (!seesAll && userId) {
+          q = q.or(`disenador_id.eq.${userId},creado_por.eq.${userId}`);
+        }
+        return q;
+      };
+
       const [levRes, offlineLevs, leadsRes, equipoRes, propRes, pendRes, proyRes] = await Promise.all([
-        !showLeadsInsteadOfLev
-          ? supabase
-              .from('levantamientos')
-              .select('id, estado')
-              .neq('estado', 'archivado')
-          : Promise.resolve({ data: [], error: null }),
+        !showLeadsInsteadOfLev ? levQuery() : Promise.resolve({ data: [], error: null }),
         !showLeadsInsteadOfLev
           ? listOfflineLevantamientos().catch(() => [])
           : Promise.resolve([]),
@@ -109,12 +130,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
               .eq('activo', true)
               .neq('rol', 'pendiente')
           : Promise.resolve({ data: [], error: null }),
-        showDisenoCard
-          ? supabase
-              .from('propuestas_diseno')
-              .select('id')
-              .not('estado', 'in', '("convertido_proyecto","rechazado_cliente")')
-          : Promise.resolve({ data: [], error: null }),
+        showDisenoCard ? propQuery() : Promise.resolve({ data: [], error: null }),
         userId
           ? supabase
               .from('pendientes')
@@ -122,10 +138,14 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
               .or(`user_id.eq.${userId},responsable_id.eq.${userId}`)
               .eq('completado', false)
           : Promise.resolve({ data: [], error: null }),
-        supabase.from('proyectos').select('id, estado')
+        supabase.from('proyectos').select('id, estado, encargados')
       ]);
 
-      const activeJobs = (proyRes.data || []).filter((p) => !isClosedOrInactiveProject(p.estado)).length;
+      const activeJobs = (proyRes.data || []).filter(
+        (p) =>
+          !isClosedOrInactiveProject(p.estado) &&
+          isUserAssignedToProject(p, { userId, email: userEmail, rol })
+      ).length;
       const levCount = (levRes.error ? 0 : (levRes.data || []).length) + (offlineLevs?.length || 0);
       const leadsCount = leadsRes.error ? 0 : (leadsRes.data || []).length;
       const equipoCount = equipoRes.error ? 0 : (equipoRes.data || []).length;
@@ -143,7 +163,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     } catch (err) {
       console.warn('Error actualizando contadores:', err);
     }
-  }, [showDisenoCard, showLeadsInsteadOfLev, showEquipoCard, userId]);
+  }, [showDisenoCard, showLeadsInsteadOfLev, showEquipoCard, userId, userEmail, rol, seesAll]);
 
   useEffect(() => {
     let isMounted = true;
@@ -190,9 +210,9 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
         if (isMounted) refreshCounts();
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_logs' }, (payload) => {
-        if (isValidActivityLog(payload.new) && isMounted) {
-          setAuditLogs((prev) => [payload.new, ...prev.filter((l) => l.id !== payload.new?.id)].slice(0, 25));
-        }
+        if (!isValidActivityLog(payload.new) || !isMounted) return;
+        if (!seesAll && userId && String(payload.new?.usuario_id || '') !== String(userId)) return;
+        setAuditLogs((prev) => [payload.new, ...prev.filter((l) => l.id !== payload.new?.id)].slice(0, 25));
       })
       .subscribe();
 
@@ -203,7 +223,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       window.removeEventListener('globals:levantamientos-synced', handleLocalChange);
       supabase.removeChannel(channel);
     };
-  }, [fetchLogs, refreshCounts]);
+  }, [fetchLogs, refreshCounts, seesAll, userId]);
 
   if (cargando) {
     return (

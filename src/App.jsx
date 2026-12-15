@@ -190,9 +190,7 @@ export default function App() {
               allowedRoles={[
                 ROLES.DIRECCION_GENERAL,
                 ROLES.DIRECTOR_COMERCIAL,
-                ROLES.GERENTE_OPERACIONES,
-                ROLES.ASISTENTE_OPERACIONES,
-                ROLES.VENTAS
+                ROLES.GERENTE_OPERACIONES
               ]}
             >
               <LeadsView />
@@ -237,7 +235,7 @@ export default function App() {
                 ROLES.DIRECCION_GENERAL,
                 ROLES.DIRECTOR_COMERCIAL,
                 ROLES.GERENTE_OPERACIONES,
-                ROLES.ASISTENTE_OPERACIONES
+                ROLES.ADMIN_RRHH
               ]}
             >
               <Dashboard session={session} />

@@ -113,15 +113,19 @@ export async function fetchPendientes(userId) {
   return sortPendientes(data || []);
 }
 
-export async function fetchPendientesContext({ includeProfiles = false } = {}) {
-  const tasks = [
-    supabase
-      .from('levantamientos')
-      .select('*')
-      .neq('estado', 'archivado')
-      .order('created_at', { ascending: false })
-      .limit(80)
-  ];
+export async function fetchPendientesContext({ includeProfiles = false, userId = null, canSeeAll = false } = {}) {
+  let levQuery = supabase
+    .from('levantamientos')
+    .select('*')
+    .neq('estado', 'archivado')
+    .order('created_at', { ascending: false })
+    .limit(80);
+
+  if (!canSeeAll && userId) {
+    levQuery = levQuery.or(`responsable_id.eq.${userId},creado_por.eq.${userId}`);
+  }
+
+  const tasks = [levQuery];
 
   if (includeProfiles) {
     tasks.push(
