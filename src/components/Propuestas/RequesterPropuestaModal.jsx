@@ -55,6 +55,7 @@ export default function RequesterPropuestaModal({
     est,
     isClosed,
     isApprover,
+    canConvertToJob,
     canDelete,
     error,
     setError,
@@ -106,8 +107,60 @@ export default function RequesterPropuestaModal({
   const [showMenu, setShowMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [showConvertForm, setShowConvertForm] = useState(false);
+  const [convertForm, setConvertForm] = useState({
+    cliente_contacto: '',
+    cliente_telefono: '',
+    ubicacion: '',
+    medidas: '',
+    materiales_sugeridos: '',
+    fecha_entrega: ''
+  });
+  const [convertError, setConvertError] = useState('');
   const editDateRef = useRef(null);
   const editDateParts = formatLocalDateParts(editFecha);
+
+  const openConvertToJobFlow = () => {
+    const hoja = propuesta.hoja_levantamiento || {};
+    const initial = {
+      cliente_contacto: propuesta.cliente_contacto || '',
+      cliente_telefono: propuesta.cliente_telefono || '',
+      ubicacion: propuesta.ubicacion || '',
+      medidas: hoja.medidas || '',
+      materiales_sugeridos: hoja.materiales_sugeridos || '',
+      fecha_entrega: ''
+    };
+    const missingAny =
+      !initial.cliente_contacto.trim() ||
+      !initial.cliente_telefono.trim() ||
+      !initial.ubicacion.trim() ||
+      !initial.medidas.trim() ||
+      !initial.materiales_sugeridos.trim();
+
+    if (!missingAny) {
+      handleConvertToProject(initial);
+      return;
+    }
+
+    setConvertForm(initial);
+    setConvertError('');
+    setShowConvertForm(true);
+  };
+
+  const submitConvertForm = async (e) => {
+    e.preventDefault();
+    if (!convertForm.cliente_contacto.trim()) {
+      setConvertError('Indica el nombre de la persona de contacto.');
+      return;
+    }
+    if (!convertForm.cliente_telefono.trim()) {
+      setConvertError('Indica el teléfono o WhatsApp del cliente.');
+      return;
+    }
+    setConvertError('');
+    const ok = await handleConvertToProject(convertForm);
+    if (ok) setShowConvertForm(false);
+  };
 
   const openEditDatePicker = () => {
     const el = editDateRef.current;
@@ -511,40 +564,155 @@ export default function RequesterPropuestaModal({
             <div className={styles.desktopPaneTitle}>Entregas recibidas y aprobación ({versiones.length})</div>
 
             <div className={styles.versionsScroll}>
-              {propuesta.estado === 'convertido_proyecto' && propuesta.proyecto_id && (
+              {propuesta.estado === 'convertido_proyecto' && (propuesta.proyecto_convertido_id || propuesta.proyecto_id) && (
                 <div className={styles.actionCardGreen}>
-                  <div className={styles.actionCardTitle}>
-                    <Rocket size={16} /> En producción
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.btnGreen}
-                    onClick={() => {
-                      onClose();
-                      navigate('/trabajos');
-                    }}
-                  >
-                    <ExternalLink size={14} /> Ver en Trabajos
-                  </button>
-                </div>
-              )}
-
-              {isApprover &&
-                ['aprobado_interno', 'presentado_cliente'].includes(propuesta.estado) &&
-                !propuesta.proyecto_id && (
-                  <div className={styles.actionCardGreen}>
+                  <div className={styles.actionCardHead}>
                     <div className={styles.actionCardTitle}>
-                      <Rocket size={16} /> Diseño aprobado
+                      <Rocket size={16} /> En producción
                     </div>
                     <button
                       type="button"
                       className={styles.btnGreen}
-                      onClick={handleConvertToProject}
-                      disabled={actionLoading}
+                      onClick={() => {
+                        onClose();
+                        navigate('/trabajos');
+                      }}
                     >
-                      <Rocket size={14} />
-                      <span>{actionLoading ? 'Creando...' : 'Crear trabajo'}</span>
+                      <ExternalLink size={14} /> Ver en Trabajos
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {canConvertToJob &&
+                ['aprobado_interno', 'presentado_cliente', 'rechazado_cliente'].includes(propuesta.estado) &&
+                !propuesta.proyecto_convertido_id &&
+                !propuesta.proyecto_id && (
+                  <div className={styles.actionCardGreen}>
+                    <div className={styles.actionCardHead}>
+                      <div className={styles.actionCardTitle}>
+                        <Rocket size={16} />
+                        {propuesta.estado === 'rechazado_cliente'
+                          ? '¿El cliente aprobó después?'
+                          : 'Aprobado por cliente'}
+                      </div>
+                      {!showConvertForm && (
+                        <button
+                          type="button"
+                          className={styles.btnGreen}
+                          onClick={openConvertToJobFlow}
+                          disabled={actionLoading}
+                        >
+                          <Rocket size={14} />
+                          <span>{actionLoading ? 'Creando...' : 'Pasar a Trabajo'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {showConvertForm && (
+                      <form className={styles.convertForm} onSubmit={submitConvertForm}>
+                        <p className={styles.convertHint}>
+                          Completa los datos que faltan para crear el trabajo en producción:
+                        </p>
+                        {convertError && <div className={styles.convertErr}>{convertError}</div>}
+
+                        <div className={styles.convertGrid}>
+                          <label className={styles.convertField}>
+                            <span>Contacto del cliente *</span>
+                            <input
+                              type="text"
+                              value={convertForm.cliente_contacto}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, cliente_contacto: e.target.value }))
+                              }
+                              placeholder="Ej: Juan Pérez"
+                              disabled={actionLoading}
+                              required
+                            />
+                          </label>
+
+                          <label className={styles.convertField}>
+                            <span>Teléfono / WhatsApp *</span>
+                            <input
+                              type="tel"
+                              value={convertForm.cliente_telefono}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, cliente_telefono: e.target.value }))
+                              }
+                              placeholder="Ej: 04141234567"
+                              disabled={actionLoading}
+                              required
+                            />
+                          </label>
+
+                          <label className={styles.convertField}>
+                            <span>Ubicación</span>
+                            <input
+                              type="text"
+                              value={convertForm.ubicacion}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, ubicacion: e.target.value }))
+                              }
+                              placeholder="Dirección o referencia"
+                              disabled={actionLoading}
+                            />
+                          </label>
+
+                          <label className={styles.convertField}>
+                            <span>Medidas</span>
+                            <input
+                              type="text"
+                              value={convertForm.medidas}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, medidas: e.target.value }))
+                              }
+                              placeholder="Ej: 2.40m x 1.20m"
+                              disabled={actionLoading}
+                            />
+                          </label>
+
+                          <label className={styles.convertField}>
+                            <span>Materiales sugeridos</span>
+                            <input
+                              type="text"
+                              value={convertForm.materiales_sugeridos}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, materiales_sugeridos: e.target.value }))
+                              }
+                              placeholder="Separados por coma (opcional)"
+                              disabled={actionLoading}
+                            />
+                          </label>
+
+                          <label className={styles.convertField}>
+                            <span>Fecha de entrega</span>
+                            <input
+                              type="date"
+                              value={convertForm.fecha_entrega}
+                              onChange={(e) =>
+                                setConvertForm((prev) => ({ ...prev, fecha_entrega: e.target.value }))
+                              }
+                              disabled={actionLoading}
+                            />
+                          </label>
+                        </div>
+
+                        <div className={styles.uploadActions}>
+                          <button
+                            type="button"
+                            className={styles.btnGhost}
+                            onClick={() => setShowConvertForm(false)}
+                            disabled={actionLoading}
+                          >
+                            Cancelar
+                          </button>
+                          <button type="submit" className={styles.btnGreen} disabled={actionLoading}>
+                            <Rocket size={14} />
+                            <span>{actionLoading ? 'Creando trabajo...' : 'Crear trabajo'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 )}
 

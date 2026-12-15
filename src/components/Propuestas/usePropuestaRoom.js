@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isPropuestaApprover } from '../../config/roles';
+import { ROLES, isPropuestaApprover, isSuperAdmin } from '../../config/roles';
 import {
   PROPUESTA_ESTADOS,
   fetchPropuestaDetail,
@@ -52,6 +52,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   const rol = profile?.rol;
   const userId = session?.user?.id;
   const isApprover = isPropuestaApprover(rol);
+  const canConvertToJob = isSuperAdmin(rol);
   const canDelete = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL].includes(rol);
 
   const [propuesta, setPropuesta] = useState(null);
@@ -358,16 +359,25 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
     }
   };
 
-  const handleConvertToProject = async () => {
+  const handleConvertToProject = async (extraData = null) => {
+    if (!canConvertToJob) return false;
     setActionLoading(true);
     setError('');
     try {
       const approvedVer = versiones.find((v) => v.estado_revision === 'aprobado') || versiones[0] || null;
-      await convertPropuestaToProject({ session, propuesta, approvedVersion: approvedVer, columnaDestino });
+      await convertPropuestaToProject({
+        session,
+        propuesta,
+        approvedVersion: approvedVer,
+        columnaDestino,
+        extraData
+      });
       await loadDetail(true);
       onChanged?.();
+      return true;
     } catch (err) {
       setError(err.message || 'No se pudo crear el trabajo.');
+      return false;
     } finally {
       setActionLoading(false);
     }
@@ -398,6 +408,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
     rol,
     userId,
     isApprover,
+    canConvertToJob,
     canDelete,
     isDesignerRoleView,
     propuesta,

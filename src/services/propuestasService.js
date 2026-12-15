@@ -592,10 +592,46 @@ export async function convertPropuestaToProject({
   session,
   propuesta,
   approvedVersion = null,
-  columnaDestino = 'Logística y Materiales'
+  columnaDestino = 'Logística y Materiales',
+  extraData = null
 }) {
   const userId = session?.user?.id;
   if (!userId) throw new Error('Sesión no válida.');
+
+  // Combinar datos faltantes capturados al convertir (y persistirlos también en la propuesta)
+  const mergedContacto =
+    extraData?.cliente_contacto !== undefined
+      ? String(extraData.cliente_contacto || '').trim()
+      : String(propuesta.cliente_contacto || '').trim();
+  const mergedTelefono =
+    extraData?.cliente_telefono !== undefined
+      ? String(extraData.cliente_telefono || '').trim()
+      : String(propuesta.cliente_telefono || '').trim();
+  const mergedUbicacion =
+    extraData?.ubicacion !== undefined
+      ? String(extraData.ubicacion || '').trim()
+      : String(propuesta.ubicacion || '').trim();
+  const mergedHoja = { ...(propuesta.hoja_levantamiento || {}) };
+  if (extraData?.medidas !== undefined) {
+    if (String(extraData.medidas || '').trim()) mergedHoja.medidas = String(extraData.medidas).trim();
+    else delete mergedHoja.medidas;
+  }
+  if (extraData?.materiales_sugeridos !== undefined) {
+    if (String(extraData.materiales_sugeridos || '').trim()) {
+      mergedHoja.materiales_sugeridos = String(extraData.materiales_sugeridos).trim();
+    } else {
+      delete mergedHoja.materiales_sugeridos;
+    }
+  }
+  const fechaEntrega = extraData?.fecha_entrega ? String(extraData.fecha_entrega).trim() : null;
+
+  const enrichedPropuesta = {
+    ...propuesta,
+    cliente_contacto: mergedContacto || null,
+    cliente_telefono: mergedTelefono || null,
+    ubicacion: mergedUbicacion || null,
+    hoja_levantamiento: mergedHoja
+  };
 
   // 1. Obtener líderes por defecto + diseñador autor
   const { data: profiles } = await supabase
@@ -681,19 +717,31 @@ export async function convertPropuestaToProject({
   }
 
   // 3. Armar título y notas completas desde la propuesta y su levantamiento
-  const hasEmpresaInTitle = propuesta.titulo.toLowerCase().includes(propuesta.cliente_empresa.toLowerCase());
+  const hasEmpresaInTitle = enrichedPropuesta.titulo
+    .toLowerCase()
+    .includes(enrichedPropuesta.cliente_empresa.toLowerCase());
   const projectTitle = hasEmpresaInTitle
-    ? propuesta.titulo
-    : `${propuesta.titulo} - ${propuesta.cliente_empresa}`;
+    ? enrichedPropuesta.titulo
+    : `${enrichedPropuesta.titulo} - ${enrichedPropuesta.cliente_empresa}`;
 
-  const lev = propuesta.hoja_levantamiento || {};
+  const lev = enrichedPropuesta.hoja_levantamiento || {};
   const notasParts = [];
-  if (propuesta.descripcion) notasParts.push(propuesta.descripcion);
-  if (propuesta.ubicacion) notasParts.push(`Ubicación: ${propuesta.ubicacion}`);
+  if (enrichedPropuesta.descripcion) notasParts.push(enrichedPropuesta.descripcion);
+  if (enrichedPropuesta.ubicacion) notasParts.push(`Ubicación: ${enrichedPropuesta.ubicacion}`);
   if (lev.medidas) notasParts.push(`Medidas: ${lev.medidas}`);
   if (lev.materiales_sugeridos) notasParts.push(`Materiales sugeridos: ${lev.materiales_sugeridos}`);
   if (lev.observaciones) notasParts.push(`Observaciones técnicas: ${lev.observaciones}`);
   notasParts.push('[DÍAS ESTIMADOS FASE ACTUAL: 3]');
+
+  const parsedMats = (lev.materiales_sugeridos || '')
+    .split(/[,;\n]+/)
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .map((nombre, idx) => ({
+      id: `prop-${Date.now()}-${idx}`,
+      nombre,
+      comprado: false
+    }));
 
   const nowIso = new Date().toISOString();
   const { data: newProject, error: projErr } = await supabase
@@ -701,19 +749,21 @@ export async function convertPropuestaToProject({
     .insert([
       {
         titulo: projectTitle,
-        cliente_empresa: propuesta.cliente_empresa,
-        cliente_nombre: propuesta.cliente_contacto || 'No especificado',
-        cliente_telefono: propuesta.cliente_telefono || '',
+        cliente_empresa: enrichedPropuesta.cliente_empresa,
+        cliente_nombre: enrichedPropuesta.cliente_contacto || 'No especificado',
+        cliente_telefono: enrichedPropuesta.cliente_telefono || '',
         estado: columnaDestino,
         notas: notasParts.join('\n\n'),
         encargados,
+        materiales: parsedMats,
         archivos: projectArchivos,
+        fecha_entrega: fechaEntrega,
         presupuesto_aprobado: true,
         diseno_terminado: true,
         diseno_aprobado_cliente: true,
         levantamiento_fecha: Object.keys(lev).length > 0 ? nowIso : null,
         omitir_levantamiento: Object.keys(lev).length === 0,
-        propuesta_origen_id: propuesta.id,
+        propuesta_origen_id: enrichedPropuesta.id,
         orden: 999,
         fecha_creacion: nowIso,
         fecha_ultima_actualizacion: nowIso
@@ -728,9 +778,13 @@ export async function convertPropuestaToProject({
     .from('propuestas_diseno')
     .update({
       estado: 'convertido_proyecto',
-      proyecto_convertido_id: newProject.id
+      proyecto_convertido_id: newProject.id,
+      cliente_contacto: enrichedPropuesta.cliente_contacto,
+      cliente_telefono: enrichedPropuesta.cliente_telefono,
+      ubicacion: enrichedPropuesta.ubicacion,
+      hoja_levantamiento: mergedHoja
     })
-    .eq('id', propuesta.id);
+    .eq('id', enrichedPropuesta.id);
 
   // Si esta propuesta nació de un Levantamiento, mantener la cadena conectada hasta el Trabajo
   const originLevId = lev?.levantamiento_id || null;
