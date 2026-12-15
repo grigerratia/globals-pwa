@@ -51,11 +51,19 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
 
   const rol = profile?.rol;
   const userId = session?.user?.id;
-  const isApprover = isPropuestaApprover(rol);
+  const baseApprover = isPropuestaApprover(rol);
   const canConvertToJob = isSuperAdmin(rol);
   const canDelete = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL].includes(rol);
 
   const [propuesta, setPropuesta] = useState(null);
+  const isApprover =
+    baseApprover ||
+    Boolean(
+      rol === ROLES.LIDER_CREATIVO &&
+        propuesta &&
+        propuesta.creado_por === userId &&
+        propuesta.disenador_id !== userId
+    );
   const [mensajes, setMensajes] = useState([]);
   const [versiones, setVersiones] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -399,6 +407,8 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   const isClosed = Boolean(propuesta && ['convertido_proyecto', 'rechazado_cliente'].includes(propuesta.estado));
   const isDesignerRoleView = Boolean(
     rol === ROLES.DISENADOR ||
+      (rol === ROLES.LIDER_CREATIVO &&
+        (!propuesta || propuesta.creado_por !== userId || propuesta.disenador_id === userId)) ||
       (!isApprover && propuesta && propuesta.disenador_id === userId && propuesta.creado_por !== userId)
   );
 

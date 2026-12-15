@@ -4,7 +4,7 @@ import { Routes, Route, Navigate, Link, useParams } from 'react-router-dom';
 import { Bug } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
 import { BACKEND_URL, apiFetch } from './services/api';
-import { ROLES, canUseDinamo, isMaster, getDefaultRoute } from './config/roles';
+import { ROLES, canUseDinamo, isMaster, isDesignerRole, getDefaultRoute } from './config/roles';
 import ProtectedRoute from './components/Auth/ProtectedRoute';
 import Login from './components/Auth/Login';
 import KanbanBoard from './components/KanbanBoard/KanbanBoard';
@@ -33,7 +33,7 @@ function HomeRedirect() {
   if (profile?.rol === ROLES.ADMIN_RRHH) {
     return <Navigate to="/admin" replace />;
   }
-  if (profile?.rol === ROLES.DISENADOR) {
+  if (isDesignerRole(profile?.rol)) {
     return <Navigate to="/propuestas" replace />;
   }
   return <ExecutiveDashboard session={session} />;
@@ -207,6 +207,7 @@ export default function App() {
                 ROLES.DIRECTOR_COMERCIAL,
                 ROLES.GERENTE_OPERACIONES,
                 ROLES.ASISTENTE_OPERACIONES,
+                ROLES.LIDER_CREATIVO,
                 ROLES.DISENADOR,
                 ROLES.VENTAS
               ]}

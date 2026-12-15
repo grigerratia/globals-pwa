@@ -13,7 +13,7 @@ import CreatePropuestaModal from './CreatePropuestaModal';
 import PropuestaDetailModal from './PropuestaDetailModal';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isPropuestaApprover } from '../../config/roles';
+import { canCreatePropuestas } from '../../config/roles';
 import { canSeeAllData, isUserRelatedToPropuesta } from '../../utils/visibility';
 import { fetchPropuestasData, PROPUESTA_ESTADOS } from '../../services/propuestasService';
 import { matchesFuzzy } from '../../utils/fuzzySearch';
@@ -68,7 +68,7 @@ export default function PropuestasStudio() {
   const { session, profile } = useAuth();
   const rol = profile?.rol;
   const userId = session?.user?.id;
-  const canCreate = isPropuestaApprover(rol) || rol === ROLES.VENTAS;
+  const canCreate = canCreatePropuestas(rol);
   const canFilterDesigner = canSeeAllData(rol);
 
   const [propuestas, setPropuestas] = useState([]);

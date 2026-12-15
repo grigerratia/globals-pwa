@@ -199,7 +199,13 @@ export async function fetchPropuestasData() {
   const disenadores = profiles
     .filter((p) => {
       const cargo = (p.cargo || '').toLowerCase();
-      return p.rol === 'disenador' || cargo.includes('diseñ') || cargo.includes('disen');
+      return (
+        p.rol === 'disenador' ||
+        p.rol === 'lider_creativo' ||
+        cargo.includes('diseñ') ||
+        cargo.includes('disen') ||
+        cargo.includes('creativo')
+      );
     })
     .map((d) => {
       const propuestasActivas = propCarga[d.id] || 0;

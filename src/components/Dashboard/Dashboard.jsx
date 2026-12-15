@@ -338,7 +338,14 @@ export default function Dashboard() {
 
     // --- 6. RENDIMIENTO POR DISEÑADOR (PERÍODO + CARGA ACTUAL) ---
     const disenadores = profiles
-      .filter((u) => u.rol === 'disenador' || norm(u.cargo).includes('diseñ') || norm(u.cargo).includes('disen'))
+      .filter(
+        (u) =>
+          u.rol === 'disenador' ||
+          u.rol === 'lider_creativo' ||
+          norm(u.cargo).includes('diseñ') ||
+          norm(u.cargo).includes('disen') ||
+          norm(u.cargo).includes('creativo')
+      )
       .map((d) => {
         const delPeriodo = propP.filter((p) => p.disenador_id === d.id);
         const aprobadas = delPeriodo.filter((p) =>

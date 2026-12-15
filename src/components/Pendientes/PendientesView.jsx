@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin, canUseDinamo, ROLES } from '../../config/roles';
+import { isSuperAdmin, canUseDinamo, isDesignerRole } from '../../config/roles';
 import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
 import { sendDinamoMessage } from '../../services/ai/dinamoService';
 import TopHeader from '../TopHeader/TopHeader';
@@ -447,7 +447,7 @@ export default function PendientesView() {
   }, [myTasks, delegatedTasks, filter]);
 
   const disenadores = useMemo(
-    () => profiles.filter((p) => p.rol === ROLES.DISENADOR),
+    () => profiles.filter((p) => isDesignerRole(p.rol)),
     [profiles]
   );
 

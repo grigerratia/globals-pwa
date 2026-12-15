@@ -1076,6 +1076,11 @@ export default function AdminRRHHDashboard({ session }) {
                               className={styles.roleSelect}
                               aria-label={`Rol de ${emp.nombre || emp.email}`}
                             >
+                              {!ASSIGNABLE_ROLES.some((r) => r.value === emp.rol) && (
+                                <option value={emp.rol}>
+                                  {getRoleLabel(emp.rol, emp.cargo)}
+                                </option>
+                              )}
                               {ASSIGNABLE_ROLES.map((r) => (
                                 <option key={r.value} value={r.value}>
                                   {r.label}

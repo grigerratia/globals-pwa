@@ -1,13 +1,20 @@
 export const ROLES = {
   MASTER: 'master',
-  DIRECCION_GENERAL: 'direccion_general',
+  DIRECCION_GENERAL: 'direccion_general', // Legacy compatible
   DIRECTOR_COMERCIAL: 'director_comercial',
   GERENTE_OPERACIONES: 'gerente_operaciones',
   ASISTENTE_OPERACIONES: 'asistente_operaciones',
   ADMIN_RRHH: 'admin_rrhh',
+  ASISTENTE_ADMINISTRATIVO: 'asistente_administrativo',
+  LIDER_CREATIVO: 'lider_creativo',
   DISENADOR: 'disenador',
-  VENTAS: 'ventas',
   LOGISTICA: 'logistica',
+  ESPECIALISTA_PRODUCCION: 'especialista_produccion',
+  ESPECIALISTA_IMPRESION: 'especialista_impresion',
+  SISTEMA: 'sistema',
+  EVENTUAL: 'eventual',
+  // Legacy compatibles para usuarios ya existentes (no se ofrecen al crear nuevos)
+  VENTAS: 'ventas',
   FABRICACION: 'fabricacion',
   INSTALACION: 'instalacion',
   PENDIENTE: 'pendiente'
@@ -18,27 +25,36 @@ export const ROLE_LABELS = {
   direccion_general: 'Dirección General',
   director_comercial: 'Director Comercial',
   gerente_operaciones: 'Gerente de Operaciones',
-  asistente_operaciones: 'Asistente de Operaciones',
+  asistente_operaciones: 'Asistente del Gerente de Operaciones',
   admin_rrhh: 'Líder Administrativo y RRHH',
-  disenador: 'Diseño Gráfico',
+  asistente_administrativo: 'Asistente Administrativo',
+  lider_creativo: 'Líder Creativo',
+  disenador: 'Diseñador',
+  logistica: 'Coordinador Logístico',
+  especialista_produccion: 'Especialista de Producción',
+  especialista_impresion: 'Especialista de Impresión',
+  sistema: 'Sistema',
+  eventual: 'Eventual',
+  // Legacy
   ventas: 'Ventas y Atención',
-  logistica: 'Logística y Compras',
   fabricacion: 'Fabricación / Taller',
   instalacion: 'Instalación y Montaje',
   pendiente: 'Pendiente de Aprobación'
 };
 
 export const ASSIGNABLE_ROLES = [
-  { value: ROLES.DIRECCION_GENERAL, label: 'Dirección General (Dueño)' },
   { value: ROLES.DIRECTOR_COMERCIAL, label: 'Director Comercial' },
   { value: ROLES.GERENTE_OPERACIONES, label: 'Gerente de Operaciones' },
-  { value: ROLES.ASISTENTE_OPERACIONES, label: 'Asistente de Operaciones' },
+  { value: ROLES.ASISTENTE_OPERACIONES, label: 'Asistente del Gerente de Operaciones' },
   { value: ROLES.ADMIN_RRHH, label: 'Líder Administrativo y RRHH' },
-  { value: ROLES.DISENADOR, label: 'Diseñador Gráfico' },
-  { value: ROLES.VENTAS, label: 'Ventas y Atención' },
-  { value: ROLES.LOGISTICA, label: 'Logística y Compras' },
-  { value: ROLES.FABRICACION, label: 'Fabricación / Taller' },
-  { value: ROLES.INSTALACION, label: 'Instalación y Montaje' }
+  { value: ROLES.ASISTENTE_ADMINISTRATIVO, label: 'Asistente Administrativo' },
+  { value: ROLES.LIDER_CREATIVO, label: 'Líder Creativo' },
+  { value: ROLES.DISENADOR, label: 'Diseñador' },
+  { value: ROLES.LOGISTICA, label: 'Coordinador Logístico' },
+  { value: ROLES.ESPECIALISTA_PRODUCCION, label: 'Especialista de Producción' },
+  { value: ROLES.ESPECIALISTA_IMPRESION, label: 'Especialista de Impresión' },
+  { value: ROLES.SISTEMA, label: 'Sistema' },
+  { value: ROLES.EVENTUAL, label: 'Eventual' }
 ];
 
 export const getRoleLabel = (rol, cargoFallback = '') => {
@@ -46,6 +62,9 @@ export const getRoleLabel = (rol, cargoFallback = '') => {
 };
 
 export const isMaster = (rol) => rol === ROLES.MASTER;
+
+export const isDesignerRole = (rol) =>
+  [ROLES.DISENADOR, ROLES.LIDER_CREATIVO].includes(rol);
 
 export const isSuperAdmin = (rol) =>
   [
@@ -73,6 +92,9 @@ export const isPropuestaApprover = (rol) =>
     ROLES.GERENTE_OPERACIONES
   ].includes(rol);
 
+export const canCreatePropuestas = (rol) =>
+  isPropuestaApprover(rol) || rol === ROLES.LIDER_CREATIVO || rol === ROLES.VENTAS;
+
 export const canAccessPropuestas = (rol) =>
   [
     ROLES.MASTER,
@@ -80,6 +102,7 @@ export const canAccessPropuestas = (rol) =>
     ROLES.DIRECTOR_COMERCIAL,
     ROLES.GERENTE_OPERACIONES,
     ROLES.ASISTENTE_OPERACIONES,
+    ROLES.LIDER_CREATIVO,
     ROLES.DISENADOR,
     ROLES.VENTAS
   ].includes(rol);
@@ -110,6 +133,6 @@ export const canUseDinamo = (rol) => isSuperAdmin(rol);
 
 export const getDefaultRoute = (rol) => {
   if (rol === ROLES.ADMIN_RRHH) return '/admin';
-  if (rol === ROLES.DISENADOR) return '/propuestas';
+  if (isDesignerRole(rol)) return '/propuestas';
   return '/';
 };
