@@ -16,13 +16,12 @@ import { isSuperAdmin } from '../../config/roles';
 import { isUserAssignedToProject } from '../../utils/visibility';
 import { extractSearchableText, matchesFuzzy } from '../../utils/fuzzySearch';
 import { logAudit } from '../../utils/audit';
+import { UNASSIGNED_COLUMN, ensureUnassignedColumn } from '../../utils/boardColumns';
 import TopHeader from '../TopHeader/TopHeader';
 import AddProjectModal from '../Modals/AddProjectModal';
 import ProjectDetailModal from '../Modals/ProjectDetailModal';
 import CanceladosModal from '../Modals/CanceladosModal';
 import styles from './TrabajosView.module.scss';
-
-const UNASSIGNED_COLUMN = 'Sin Asignar';
 
 function calcDays(p) {
   const ref = p?.fecha_ultima_actualizacion || p?.fecha_creacion;
@@ -185,6 +184,7 @@ export default function TrabajosView() {
     const cleanData = { ...nuevoProyectoData };
     delete cleanData.diasEstimados;
 
+    await ensureUnassignedColumn();
     const nowIso = new Date().toISOString();
     const record = {
       ...cleanData,

@@ -3,6 +3,7 @@ import { isImageFile, prepareImageFile } from '../utils/safeImageUpload';
 import { PROPUESTA_BUCKET } from './propuestasService';
 import { uploadMediaFile, deleteMediaItems, isExternalUrl } from './mediaService';
 import { logAudit } from '../utils/audit';
+import { ensureUnassignedColumn } from '../utils/boardColumns';
 
 export const LEVANTAMIENTO_ESTADOS = {
   pendiente: { label: 'Disponible', color: '#C46F00', bg: '#FFF7EB' },
@@ -390,6 +391,10 @@ export async function convertLevantamientoToProject({
         uploaded_at: f.uploaded_at || nowIso
       };
     });
+
+  if (columnaDestino === 'Sin Asignar') {
+    await ensureUnassignedColumn();
+  }
 
   const { data: created, error } = await supabase
     .from('proyectos')

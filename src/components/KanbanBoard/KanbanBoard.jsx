@@ -26,8 +26,7 @@ import ProjectDetailModal from '../Modals/ProjectDetailModal';
 import CanceladosModal from '../Modals/CanceladosModal';
 import TopHeader from '../TopHeader/TopHeader';
 import { logAudit } from '../../utils/audit';
-
-const UNASSIGNED_COLUMN = 'Sin Asignar';
+import { UNASSIGNED_COLUMN, ensureUnassignedColumn } from '../../utils/boardColumns';
 
 const defaultEstados = [
   'Levantamiento Técnico',
@@ -143,6 +142,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const fetchData = useCallback(async (ignore = false) => {
+    await ensureUnassignedColumn();
     let customCols;
 
     const { data: colsData, error: colsError } = await supabase
@@ -321,9 +321,13 @@ export default function KanbanBoard({ session: sessionProp }) {
     delete cleanData.diasEstimados;
 
     const nowIso = new Date().toISOString();
+    const targetEstado = cleanData.estado || UNASSIGNED_COLUMN;
+    if (targetEstado === UNASSIGNED_COLUMN) {
+      await ensureUnassignedColumn();
+    }
     const nuevoProyecto = {
       ...cleanData,
-      estado: cleanData.estado || UNASSIGNED_COLUMN,
+      estado: targetEstado,
       encargados,
       orden: 999,
       fecha_creacion: nowIso,
@@ -515,6 +519,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     mutatingRef.current = true;
     setIsSaving(true);
     try {
+      await ensureUnassignedColumn();
       // Mover todos los trabajos de esta columna (incluso ocultos/no filtrados) a Sin Asignar
       const { error: moveErr } = await supabase
         .from('proyectos')

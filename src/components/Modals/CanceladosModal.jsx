@@ -3,6 +3,7 @@ import { supabase } from '../../supabase';
 import { X, Trash2, AlertTriangle, RefreshCcw } from 'lucide-react';
 import styles from './CanceladosModal.module.scss';
 import { logAudit } from '../../utils/audit';
+import { UNASSIGNED_COLUMN, ensureUnassignedColumn } from '../../utils/boardColumns';
 
 export default function CanceladosModal({ onClose, session }) {
   const [cancelados, setCancelados] = useState([]);
@@ -106,7 +107,8 @@ export default function CanceladosModal({ onClose, session }) {
   };
   
   const handleRestore = async (id, titulo) => {
-    const { error } = await supabase.from('proyectos').update({ estado: 'Sin Asignar', motivo_cancelacion: null }).eq('id', id);
+    await ensureUnassignedColumn();
+    const { error } = await supabase.from('proyectos').update({ estado: UNASSIGNED_COLUMN, motivo_cancelacion: null }).eq('id', id);
     if (!error) {
       logAudit(session, 'Restauró proyecto cancelado', { id, titulo });
       setMsg({ text: 'Trabajo restaurado a "Sin Asignar"', type: 'success' });

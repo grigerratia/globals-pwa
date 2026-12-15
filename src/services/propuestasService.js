@@ -3,6 +3,7 @@ import { supabase } from '../supabase';
 import { apiFetch } from './api';
 import { uploadMediaFile, deleteMediaItems, isExternalUrl } from './mediaService';
 import { logAudit } from '../utils/audit';
+import { ensureUnassignedColumn } from '../utils/boardColumns';
 
 export const PROPUESTA_BUCKET = 'archivos_propuestas';
 
@@ -742,6 +743,10 @@ export async function convertPropuestaToProject({
       nombre,
       comprado: false
     }));
+
+  if (columnaDestino === 'Sin Asignar') {
+    await ensureUnassignedColumn();
+  }
 
   const nowIso = new Date().toISOString();
   const { data: newProject, error: projErr } = await supabase

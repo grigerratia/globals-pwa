@@ -49,6 +49,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  flex-wrap: wrap;
 
   h1 {
     margin: 0;
@@ -58,6 +59,13 @@
     text-transform: uppercase;
     color: var(--ink-primary);
   }
+}
+
+.aiActionGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
 }
 
 .aiBtn {
@@ -77,6 +85,51 @@
 
   &:hover:not(:disabled) { background: var(--gold-hover); }
   &:disabled { opacity: 0.6; cursor: wait; }
+}
+
+.aiSecondaryBtn {
+  height: 36px;
+  padding: 0 0.9rem;
+  border: none;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.83rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background: var(--gold-soft);
+    color: var(--gold-text);
+  }
+}
+
+.cooldownNote {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.aiError {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.aiPanelTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.aiPanelMeta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
 }
 
 .pulse {

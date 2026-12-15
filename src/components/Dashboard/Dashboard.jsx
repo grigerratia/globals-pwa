@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Sparkles, X, Eye } from 'lucide-react';
 import {
   LineChart,
   Line,
@@ -13,6 +13,8 @@ import {
 import ReactMarkdown from 'react-markdown';
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { isMaster as isMasterRole } from '../../config/roles';
 import TopHeader from '../TopHeader/TopHeader';
 import DesignerGoalsCard from './DesignerGoalsCard';
 import styles from './Dashboard.module.scss';
@@ -32,8 +34,7 @@ const INACTIVE_STATES = new Set([
 ]);
 
 const PERIOD_OPTIONS = [
-  { id: 'month', label: 'Este mes' },
-  { id: '30d', label: '30 días' },
+  { id: '30d', label: 'Últimos 30 días' },
   { id: '90d', label: '90 días' },
   { id: 'all', label: 'Todo' }
 ];
@@ -82,7 +83,37 @@ function formatDays(avg) {
   return `${avg < 10 ? avg.toFixed(1) : Math.round(avg)}d`;
 }
 
+function formatShortDateVE(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('es-VE', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'America/Caracas'
+    });
+  } catch {
+    return '';
+  }
+}
+
+function formatDateTimeVE(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('es-VE', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'America/Caracas'
+    });
+  } catch {
+    return '';
+  }
+}
+
 export default function Dashboard() {
+  const { profile } = useAuth();
   const [proyectos, setProyectos] = useState([]);
   const [propuestas, setPropuestas] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -93,21 +124,26 @@ export default function Dashboard() {
 
   const [period, setPeriod] = useState('30d');
   const [nowMs] = useState(() => Date.now());
-  const [aiResponse, setAiResponse] = useState(null);
+  const [reportsByPeriod, setReportsByPeriod] = useState({});
+  const [openAiPanel, setOpenAiPanel] = useState(false);
+  const [aiError, setAiError] = useState('');
   const [isLoadingAi, setIsLoadingAi] = useState(false);
+
+  const isMasterUser = isMasterRole(profile?.rol);
 
   useEffect(() => {
     let mounted = true;
 
     async function fetchAll() {
       try {
-        const [proyRes, propRes, leadsRes, levRes, comprasRes, profRes] = await Promise.all([
+        const [proyRes, propRes, leadsRes, levRes, comprasRes, profRes, cooCacheRes] = await Promise.all([
           supabase.from('proyectos').select('*'),
           supabase.from('propuestas_diseno').select('*'),
           supabase.from('leads').select('*').order('created_at', { ascending: false }),
           supabase.from('levantamientos').select('*').order('created_at', { ascending: false }),
           supabase.from('compras_generales').select('id, nombre, comprado, created_at'),
-          supabase.from('profiles').select('id, nombre, rol, cargo, activo').eq('activo', true)
+          supabase.from('profiles').select('id, nombre, rol, cargo, activo').eq('activo', true),
+          apiFetch('/api/ai/coo-report').catch(() => null)
         ]);
 
         if (!mounted) return;
@@ -117,6 +153,7 @@ export default function Dashboard() {
         if (!levRes.error && levRes.data) setLevantamientos(levRes.data);
         if (!comprasRes.error && comprasRes.data) setComprasGenerales(comprasRes.data);
         if (!profRes.error && profRes.data) setProfiles(profRes.data);
+        if (cooCacheRes?.periods) setReportsByPeriod(cooCacheRes.periods);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -413,10 +450,18 @@ export default function Dashboard() {
     };
   }, [proyectos, propuestas, leads, levantamientos, comprasGenerales, profiles, period, nowMs]);
 
-  const periodLabel = PERIOD_OPTIONS.find((p) => p.id === period)?.label || '30 días';
+  const periodLabel = PERIOD_OPTIONS.find((p) => p.id === period)?.label || 'Últimos 30 días';
+  const currentReport = reportsByPeriod[period] || null;
+  const isCooldownLocked = Boolean(!isMasterUser && currentReport?.has_report && !currentReport?.can_generate);
 
   const handleGenerateAiReport = async () => {
+    if (isCooldownLocked) {
+      setOpenAiPanel((v) => !v);
+      return;
+    }
+
     setIsLoadingAi(true);
+    setAiError('');
     const designersStr = stats.disenadores
       .map(
         (d) =>
@@ -456,13 +501,20 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
 - Leads/mes: ${stats.avgMensualLeads} | Trabajos creados/mes: ${stats.avgMensualTrabajos} | Culminados/mes: ${stats.avgMensualCulminados}`;
 
     try {
-      const { report } = await apiFetch('/api/ai/coo-report', {
+      const res = await apiFetch('/api/ai/coo-report', {
         method: 'POST',
-        body: JSON.stringify({ summaryPrompt })
+        body: JSON.stringify({ summaryPrompt, period })
       });
-      setAiResponse(report);
+      setReportsByPeriod((prev) => ({ ...prev, [period]: res }));
+      setOpenAiPanel(true);
     } catch (error) {
-      setAiResponse(`No se pudo generar el diagnóstico: ${error.message}`);
+      setAiError(error.message || 'No se pudo generar el diagnóstico.');
+      // Refrescar caché por si otro admin generó el análisis justo antes
+      apiFetch('/api/ai/coo-report')
+        .then((fresh) => {
+          if (fresh?.periods) setReportsByPeriod(fresh.periods);
+        })
+        .catch(() => {});
     } finally {
       setIsLoadingAi(false);
     }
@@ -487,15 +539,53 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
         <header className={styles.header}>
           <div className={styles.topRow}>
             <h1>MÉTRICAS</h1>
-            <button
-              type="button"
-              className={styles.aiBtn}
-              onClick={handleGenerateAiReport}
-              disabled={isLoadingAi}
-            >
-              <Sparkles size={15} className={isLoadingAi ? styles.pulse : ''} />
-              <span>{isLoadingAi ? 'Analizando...' : 'Diagnóstico IA'}</span>
-            </button>
+            <div className={styles.aiActionGroup}>
+              {isCooldownLocked ? (
+                <>
+                  <button
+                    type="button"
+                    className={styles.aiSecondaryBtn}
+                    onClick={() => setOpenAiPanel((v) => !v)}
+                  >
+                    <Eye size={15} />
+                    <span>{openAiPanel ? 'Ocultar última respuesta' : 'Ver última respuesta'}</span>
+                  </button>
+                  <span className={styles.cooldownNote}>
+                    Próximo análisis en {currentReport.days_remaining}{' '}
+                    {currentReport.days_remaining === 1 ? 'día' : 'días'} ·{' '}
+                    {formatShortDateVE(currentReport.next_available_at)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {currentReport?.has_report && (
+                    <button
+                      type="button"
+                      className={styles.aiSecondaryBtn}
+                      onClick={() => setOpenAiPanel((v) => !v)}
+                    >
+                      <Eye size={15} />
+                      <span>{openAiPanel ? 'Ocultar respuesta' : 'Ver última respuesta'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.aiBtn}
+                    onClick={handleGenerateAiReport}
+                    disabled={isLoadingAi}
+                  >
+                    <Sparkles size={15} className={isLoadingAi ? styles.pulse : ''} />
+                    <span>
+                      {isLoadingAi
+                        ? 'Analizando...'
+                        : currentReport?.has_report
+                          ? 'Nuevo diagnóstico IA'
+                          : 'Diagnóstico IA'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <nav className={styles.periodBar} aria-label="Período de análisis">
@@ -504,7 +594,10 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
                 key={opt.id}
                 type="button"
                 className={`${styles.periodBtn} ${period === opt.id ? styles.periodActive : ''}`}
-                onClick={() => setPeriod(opt.id)}
+                onClick={() => {
+                  setPeriod(opt.id);
+                  setAiError('');
+                }}
               >
                 {opt.label}
               </button>
@@ -512,18 +605,28 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
           </nav>
         </header>
 
-        {aiResponse && (
+        {aiError && <p className={styles.aiError}>{aiError}</p>}
+
+        {openAiPanel && currentReport?.report && (
           <section className={styles.aiPanel}>
             <div className={styles.aiPanelHead}>
-              <h2>
-                <Sparkles size={15} /> DIAGNÓSTICO EJECUTIVO · {periodLabel.toUpperCase()}
-              </h2>
-              <button type="button" onClick={() => setAiResponse(null)} aria-label="Cerrar diagnóstico">
+              <div className={styles.aiPanelTitleBlock}>
+                <h2>
+                  <Sparkles size={15} /> DIAGNÓSTICO EJECUTIVO · {periodLabel.toUpperCase()}
+                </h2>
+                <span className={styles.aiPanelMeta}>
+                  Generado el {formatDateTimeVE(currentReport.generated_at)}
+                  {!isMasterUser && !currentReport.can_generate && currentReport.next_available_at
+                    ? ` · Próximo disponible el ${formatShortDateVE(currentReport.next_available_at)}`
+                    : ''}
+                </span>
+              </div>
+              <button type="button" onClick={() => setOpenAiPanel(false)} aria-label="Cerrar diagnóstico">
                 <X size={16} />
               </button>
             </div>
             <div className={styles.aiMarkdown}>
-              <ReactMarkdown>{aiResponse}</ReactMarkdown>
+              <ReactMarkdown>{currentReport.report}</ReactMarkdown>
             </div>
           </section>
         )}

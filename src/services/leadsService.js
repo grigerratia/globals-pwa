@@ -2,6 +2,7 @@ import { supabase } from '../supabase';
 import { logAudit } from '../utils/audit';
 import { createPendiente, dateInputToIso } from './pendientesService';
 import { isExternalUrl } from './mediaService';
+import { ensureUnassignedColumn } from '../utils/boardColumns';
 
 export async function fetchLeads() {
   const { data, error } = await supabase
@@ -298,6 +299,10 @@ export async function convertLeadToProject({
       });
       return { proyecto: existingProj, lead: updatedLead };
     }
+  }
+
+  if (columnaDestino === 'Sin Asignar') {
+    await ensureUnassignedColumn();
   }
 
   const { data: created, error } = await supabase
