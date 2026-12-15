@@ -592,7 +592,7 @@ export async function convertPropuestaToProject({
   session,
   propuesta,
   approvedVersion = null,
-  columnaDestino = 'Logística y Materiales',
+  columnaDestino = 'Sin Asignar',
   extraData = null
 }) {
   const userId = session?.user?.id;

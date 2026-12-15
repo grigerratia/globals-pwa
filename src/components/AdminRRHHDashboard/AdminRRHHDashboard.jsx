@@ -675,7 +675,7 @@ export default function AdminRRHHDashboard({ session }) {
                     <div key={p.id} className={styles.itemGroup}>
                       <div className={styles.groupHead}>
                         <h3>{p.titulo}</h3>
-                        <span>{p.estado}</span>
+                        {p.cliente_empresa && <span>{p.cliente_empresa}</span>}
                       </div>
                       <ul className={styles.materialList}>
                         {p.materiales.map((m, idx) => {
@@ -783,7 +783,7 @@ export default function AdminRRHHDashboard({ session }) {
                       <div className={styles.finanzasTop}>
                         <h3>{p.titulo}</h3>
                         <span className={styles.metaLine}>
-                          {[p.cliente_empresa, p.cliente_nombre, p.estado].filter(Boolean).join(' · ')}
+                          {[p.cliente_empresa, p.cliente_nombre].filter(Boolean).join(' · ')}
                         </span>
                       </div>
 

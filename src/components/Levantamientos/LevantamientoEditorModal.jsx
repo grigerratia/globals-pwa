@@ -79,7 +79,6 @@ export default function LevantamientoEditorModal({
   const [showCamera, setShowCamera] = useState(false);
 
   const [selectedDisenadorId, setSelectedDisenadorId] = useState('');
-  const [columnaDestino, setColumnaDestino] = useState('Logística y Materiales');
 
   const [saving, setSaving] = useState(false);
   const [converting, setConverting] = useState(false);
@@ -307,7 +306,7 @@ export default function LevantamientoEditorModal({
       await convertLevantamientoToProject({
         session,
         lev: current,
-        columnaDestino
+        columnaDestino: 'Sin Asignar'
       });
       setOkMsg('Trabajo creado.');
       onSaved?.();
@@ -645,11 +644,6 @@ export default function LevantamientoEditorModal({
                 </div>
               ) : (
                 <div className={styles.convertRow}>
-                  <select value={columnaDestino} onChange={(e) => setColumnaDestino(e.target.value)}>
-                    <option value="Levantamiento Técnico">Etapa: Levantamiento Técnico</option>
-                    <option value="Diseño y Aprobación">Etapa: Diseño y Aprobación</option>
-                    <option value="Logística y Materiales">Etapa: Logística y Materiales</option>
-                  </select>
                   <button
                     type="button"
                     className={styles.btnConvertProy}

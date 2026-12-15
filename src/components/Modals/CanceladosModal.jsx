@@ -26,7 +26,22 @@ export default function CanceladosModal({ onClose, session }) {
   };
 
   useEffect(() => {
-    fetchCancelados();
+    let mounted = true;
+    supabase
+      .from('proyectos')
+      .select('*')
+      .eq('estado', 'Cancelado')
+      .order('fecha_ultima_actualizacion', { ascending: false })
+      .then(({ data, error }) => {
+        if (!mounted) return;
+        if (!error && data) {
+          setCancelados(data);
+        }
+        setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const handleToggleSelect = (id) => {
@@ -91,14 +106,15 @@ export default function CanceladosModal({ onClose, session }) {
   };
   
   const handleRestore = async (id, titulo) => {
-    const { data: cols } = await supabase.from('columnas').select('nombre').order('orden', { ascending: true }).limit(1);
-    const firstCol = cols && cols.length > 0 ? cols[0].nombre : 'Pendiente';
-    const { error } = await supabase.from('proyectos').update({ estado: firstCol, motivo_cancelacion: null }).eq('id', id);
+    const { error } = await supabase.from('proyectos').update({ estado: 'Sin Asignar', motivo_cancelacion: null }).eq('id', id);
     if (!error) {
       logAudit(session, 'Restauró proyecto cancelado', { id, titulo });
-      setMsg({ text: 'Proyecto restaurado a "Pendiente"', type: 'success' });
+      setMsg({ text: 'Trabajo restaurado a "Sin Asignar"', type: 'success' });
       fetchCancelados();
-      setTimeout(() => { window.location.reload(); }, 1500); // recarga para ver en kanban
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('globals:proyectos-changed', { detail: { id } }));
+      }
+      setTimeout(() => { window.location.reload(); }, 1200);
     } else {
       setMsg({ text: 'Error al restaurar: ' + error.message, type: 'error' });
       setTimeout(() => setMsg({ text: '', type: '' }), 3000);

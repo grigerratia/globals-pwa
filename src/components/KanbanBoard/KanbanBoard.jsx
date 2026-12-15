@@ -27,6 +27,8 @@ import CanceladosModal from '../Modals/CanceladosModal';
 import TopHeader from '../TopHeader/TopHeader';
 import { logAudit } from '../../utils/audit';
 
+const UNASSIGNED_COLUMN = 'Sin Asignar';
+
 const defaultEstados = [
   'Levantamiento Técnico',
   'Diseño y Aprobación',
@@ -35,6 +37,15 @@ const defaultEstados = [
   'Instalación y Montaje',
   'Entregado y Cerrado'
 ];
+
+function isClosedProjectState(estado) {
+  const e = String(estado || '').toLowerCase().trim();
+  return e.includes('entregado') || e.includes('pagado y cerrado') || e === 'cerrado';
+}
+
+function isCanceledProjectState(estado) {
+  return String(estado || '').toLowerCase().includes('cancelado');
+}
 
 const getTextForBg = (bg) => {
   const map = {
@@ -132,28 +143,30 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const fetchData = useCallback(async (ignore = false) => {
-    let estadosActuales;
+    let customCols;
 
     const { data: colsData, error: colsError } = await supabase
       .from('columnas')
       .select('*')
       .order('orden', { ascending: true });
 
-    if (!colsError && colsData && colsData.length > 0) {
-      estadosActuales = colsData.map((c) => c.nombre).filter((n) => n !== 'Cancelado' && n !== 'Cancelado_Oculto');
+    if (!colsError && colsData) {
+      customCols = colsData
+        .map((c) => c.nombre)
+        .filter((n) => {
+          const low = String(n || '').trim().toLowerCase();
+          return low && !['sin asignar', 'archivado', 'cancelado', 'cancelado_oculto'].includes(low);
+        });
       const colorsMap = {};
       colsData.forEach((c) => {
         if (c.color) colorsMap[c.nombre] = c.color;
       });
       if (!ignore) setColumnColors(colorsMap);
     } else {
-      estadosActuales = [...defaultEstados];
+      customCols = [...defaultEstados];
     }
 
-    if (!estadosActuales.includes('Archivado')) {
-      estadosActuales.push('Archivado');
-    }
-
+    const estadosActuales = [UNASSIGNED_COLUMN, ...customCols, 'Archivado'];
     if (!ignore) setEstados(estadosActuales);
 
     const { data, error } = await supabase.from('proyectos').select('*');
@@ -163,15 +176,28 @@ export default function KanbanBoard({ session: sessionProp }) {
       isUserAssignedToProject(p, { userId, email: userEmail, rol })
     );
 
+    const customSet = new Set(customCols);
+    const mapProject = (p) => {
+      const fechaUltima = new Date(p.fecha_ultima_actualizacion || p.fecha_creacion);
+      const hoy = new Date();
+      const dias = Math.floor((hoy - fechaUltima) / (1000 * 60 * 60 * 24));
+      return { ...p, telefono: p.cliente_telefono || 'Sin teléfono', dias: dias >= 0 ? dias : 0 };
+    };
+
     const agrupados = estadosActuales.map((estado) => {
-      const proyectosEnEstado = visibleData.filter((p) => p.estado === estado).sort((a, b) => a.orden - b.orden);
-      const proyectosMapeados = proyectosEnEstado.map((p) => {
-        const fechaUltima = new Date(p.fecha_ultima_actualizacion || p.fecha_creacion);
-        const hoy = new Date();
-        const dias = Math.floor((hoy - fechaUltima) / (1000 * 60 * 60 * 24));
-        return { ...p, telefono: p.cliente_telefono || 'Sin teléfono', dias: dias >= 0 ? dias : 0 };
-      });
-      return { estadoOriginal: estado, proyectos: proyectosMapeados };
+      const proyectosEnEstado = visibleData
+        .filter((p) => {
+          if (estado === UNASSIGNED_COLUMN) {
+            if (p.estado === UNASSIGNED_COLUMN) return true;
+            if (p.estado === 'Archivado' || isCanceledProjectState(p.estado)) return false;
+            if (customSet.has(p.estado)) return false;
+            return !isClosedProjectState(p.estado);
+          }
+          return p.estado === estado;
+        })
+        .sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999));
+
+      return { estadoOriginal: estado, proyectos: proyectosEnEstado.map(mapProject) };
     });
 
     if (!ignore) {
@@ -297,7 +323,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     const nowIso = new Date().toISOString();
     const nuevoProyecto = {
       ...cleanData,
-      estado: cleanData.estado || estados[0] || 'Levantamiento Técnico',
+      estado: cleanData.estado || UNASSIGNED_COLUMN,
       encargados,
       orden: 999,
       fecha_creacion: nowIso,
@@ -346,9 +372,10 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const persistActiveColumnOrder = async (orderedList) => {
-    const activeNames = orderedList.filter(
-      (n) => n && n !== 'Archivado' && n !== 'Cancelado' && n !== 'Cancelado_Oculto'
-    );
+    const activeNames = orderedList.filter((n) => {
+      const low = String(n || '').trim().toLowerCase();
+      return low && !['sin asignar', 'archivado', 'cancelado', 'cancelado_oculto'].includes(low);
+    });
     const results = await Promise.all(
       activeNames.map((nombreCol, idx) =>
         supabase.from('columnas').update({ orden: idx + 1 }).eq('nombre', nombreCol)
@@ -363,7 +390,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     if (!cleanName) return;
 
     const nombreLower = cleanName.toLowerCase();
-    if (['archivado', 'cancelado', 'cancelado_oculto'].includes(nombreLower)) {
+    if (['sin asignar', 'archivado', 'cancelado', 'cancelado_oculto'].includes(nombreLower)) {
       showError(`"${cleanName}" es un nombre reservado del sistema.`);
       return;
     }
@@ -372,8 +399,8 @@ export default function KanbanBoard({ session: sessionProp }) {
       return;
     }
 
-    const activeNames = estados.filter((e) => e !== 'Archivado');
-    const nextOrden = activeNames.length + 1;
+    const customNames = estados.filter((e) => e !== UNASSIGNED_COLUMN && e !== 'Archivado');
+    const nextOrden = customNames.length + 1;
 
     mutatingRef.current = true;
     setIsSaving(true);
@@ -387,8 +414,8 @@ export default function KanbanBoard({ session: sessionProp }) {
         return;
       }
 
-      const nextActive = [...activeNames, cleanName];
-      const nextEstados = estados.includes('Archivado') ? [...nextActive, 'Archivado'] : nextActive;
+      const nextCustom = [...customNames, cleanName];
+      const nextEstados = [UNASSIGNED_COLUMN, ...nextCustom, 'Archivado'];
 
       setEstados(nextEstados);
       setColumnas((prev) => {
@@ -398,7 +425,7 @@ export default function KanbanBoard({ session: sessionProp }) {
         return archivedCol ? [...updated, archivedCol] : updated;
       });
 
-      const orderErr = await persistActiveColumnOrder(nextActive);
+      const orderErr = await persistActiveColumnOrder(nextCustom);
       if (orderErr) {
         console.warn('[Kanban] Aviso normalizando orden de columnas:', orderErr.message);
       }
@@ -412,11 +439,18 @@ export default function KanbanBoard({ session: sessionProp }) {
 
   const handleUpdateColumna = async (oldName, newName) => {
     if (!canEditColumns) return;
+    if (oldName === UNASSIGNED_COLUMN || oldName === 'Archivado') return;
     const cleanName = String(newName || '').trim();
     if (!cleanName || cleanName === oldName) return;
 
+    const nombreLower = cleanName.toLowerCase();
+    if (['sin asignar', 'archivado', 'cancelado', 'cancelado_oculto'].includes(nombreLower)) {
+      showError(`"${cleanName}" es un nombre reservado del sistema.`);
+      return;
+    }
+
     const duplicate = estados.some(
-      (est) => est !== oldName && est.toLowerCase().trim() === cleanName.toLowerCase()
+      (est) => est !== oldName && est.toLowerCase().trim() === nombreLower
     );
     if (duplicate) {
       showError(`Ya existe una columna llamada "${cleanName}".`);
@@ -470,52 +504,27 @@ export default function KanbanBoard({ session: sessionProp }) {
 
   const handleDeleteColumna = async (nombre) => {
     if (!canEditColumns) return;
-    if (nombre === 'Archivado') return;
+    if (nombre === UNASSIGNED_COLUMN || nombre === 'Archivado') return;
 
-    const activeRemaining = estados.filter((e) => e !== nombre && e !== 'Archivado');
+    const customRemaining = estados.filter(
+      (e) => e !== nombre && e !== UNASSIGNED_COLUMN && e !== 'Archivado'
+    );
     const targetCol = columnasRef.current.find((c) => c.estadoOriginal === nombre);
     const proyectosAMover = targetCol?.proyectos || [];
-
-    if (proyectosAMover.length > 0 && activeRemaining.length === 0) {
-      showError('Debe existir al menos una columna activa antes de eliminar esta.');
-      return;
-    }
 
     mutatingRef.current = true;
     setIsSaving(true);
     try {
-      if (proyectosAMover.length > 0) {
-        const fallbackCol = activeRemaining[0];
-        const { error: moveErr } = await supabase
-          .from('proyectos')
-          .update({ estado: fallbackCol })
-          .eq('estado', nombre);
+      // Mover todos los trabajos de esta columna (incluso ocultos/no filtrados) a Sin Asignar
+      const { error: moveErr } = await supabase
+        .from('proyectos')
+        .update({ estado: UNASSIGNED_COLUMN })
+        .eq('estado', nombre);
 
-        if (moveErr) {
-          showError('No se pudieron reubicar los proyectos: ' + moveErr.message);
-          return;
-        }
-
-        setColumnas((prev) =>
-          prev
-            .filter((c) => c.estadoOriginal !== nombre)
-            .map((c) =>
-              c.estadoOriginal === fallbackCol
-                ? {
-                    ...c,
-                    proyectos: [
-                      ...c.proyectos,
-                      ...proyectosAMover.map((p) => ({ ...p, estado: fallbackCol }))
-                    ]
-                  }
-                : c
-            )
-        );
-      } else {
-        setColumnas((prev) => prev.filter((c) => c.estadoOriginal !== nombre));
+      if (moveErr) {
+        showError('No se pudieron reubicar los trabajos a Sin Asignar: ' + moveErr.message);
+        return;
       }
-
-      setEstados((prev) => prev.filter((e) => e !== nombre));
 
       const { error } = await supabase.from('columnas').delete().eq('nombre', nombre);
       if (error) {
@@ -524,8 +533,29 @@ export default function KanbanBoard({ session: sessionProp }) {
         return;
       }
 
-      await persistActiveColumnOrder(activeRemaining);
-      logAudit(session, 'Eliminó columna del tablero', { columna: nombre });
+      setColumnas((prev) =>
+        prev
+          .filter((c) => c.estadoOriginal !== nombre)
+          .map((c) =>
+            c.estadoOriginal === UNASSIGNED_COLUMN && proyectosAMover.length > 0
+              ? {
+                  ...c,
+                  proyectos: [
+                    ...c.proyectos,
+                    ...proyectosAMover.map((p) => ({ ...p, estado: UNASSIGNED_COLUMN }))
+                  ]
+                }
+              : c
+          )
+      );
+
+      setEstados((prev) => prev.filter((e) => e !== nombre));
+
+      await persistActiveColumnOrder(customRemaining);
+      logAudit(session, 'Eliminó columna del tablero', {
+        columna: nombre,
+        trabajos_a_sin_asignar: proyectosAMover.length
+      });
     } finally {
       setIsSaving(false);
       mutatingRef.current = false;
@@ -537,7 +567,7 @@ export default function KanbanBoard({ session: sessionProp }) {
     const type = active.data.current?.type;
 
     if (type === 'Column') {
-      if (!canEditColumns) return;
+      if (!canEditColumns || active.id === UNASSIGNED_COLUMN || active.id === 'Archivado') return;
       const col = columnas.find((c) => c.estadoOriginal === active.id);
       setColumnaActiva(col);
       return;
@@ -601,15 +631,22 @@ export default function KanbanBoard({ session: sessionProp }) {
       if (!canEditColumns) return;
       const overColName = estados.includes(over.id) ? over.id : encontrarEstadoPorId(over.id);
       if (!overColName || active.id === overColName) return;
-      if (active.id === 'Archivado' || overColName === 'Archivado') return;
+      if (
+        active.id === UNASSIGNED_COLUMN ||
+        overColName === UNASSIGNED_COLUMN ||
+        active.id === 'Archivado' ||
+        overColName === 'Archivado'
+      ) {
+        return;
+      }
 
-      const activeOnly = estados.filter((e) => e !== 'Archivado');
-      const oldIndex = activeOnly.indexOf(active.id);
-      const newIndex = activeOnly.indexOf(overColName);
+      const customOnly = estados.filter((e) => e !== UNASSIGNED_COLUMN && e !== 'Archivado');
+      const oldIndex = customOnly.indexOf(active.id);
+      const newIndex = customOnly.indexOf(overColName);
       if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
 
-      const nuevosActivos = arrayMove(activeOnly, oldIndex, newIndex);
-      const nuevosEstados = estados.includes('Archivado') ? [...nuevosActivos, 'Archivado'] : nuevosActivos;
+      const nuevosCustom = arrayMove(customOnly, oldIndex, newIndex);
+      const nuevosEstados = [UNASSIGNED_COLUMN, ...nuevosCustom, 'Archivado'];
 
       setEstados(nuevosEstados);
       setColumnas((prev) => {
@@ -620,12 +657,12 @@ export default function KanbanBoard({ session: sessionProp }) {
       mutatingRef.current = true;
       setIsSaving(true);
       try {
-        const orderErr = await persistActiveColumnOrder(nuevosActivos);
+        const orderErr = await persistActiveColumnOrder(nuevosCustom);
         if (orderErr) {
           showError('No se pudo guardar el orden de las columnas: ' + orderErr.message);
           await fetchData(false);
         } else {
-          logAudit(session, 'Reordenó columnas del tablero', { orden: nuevosActivos });
+          logAudit(session, 'Reordenó columnas del tablero', { orden: nuevosCustom });
         }
       } finally {
         setIsSaving(false);
@@ -751,7 +788,7 @@ export default function KanbanBoard({ session: sessionProp }) {
             <button
               type="button"
               className={styles.btnQuickAdd}
-              onClick={() => setAddProjectColumnId(estados[0] || 'Levantamiento Técnico')}
+              onClick={() => setAddProjectColumnId(UNASSIGNED_COLUMN)}
             >
               <Plus size={17} />
               <span className={styles.hideOnMobile}>Trabajo</span>
@@ -841,7 +878,7 @@ export default function KanbanBoard({ session: sessionProp }) {
                 className={styles.quickPill}
                 onClick={() => scrollToColumn(c.estadoOriginal)}
               >
-                <span>{c.estadoOriginal.split(' ')[0]}</span>
+                <span>{c.estadoOriginal === UNASSIGNED_COLUMN ? UNASSIGNED_COLUMN : c.estadoOriginal.split(' ')[0]}</span>
                 <span className={styles.pillCount}>{c.proyectos.length}</span>
               </button>
             ))}
@@ -958,9 +995,16 @@ export default function KanbanBoard({ session: sessionProp }) {
                   ...c,
                   proyectos: c.proyectos.filter((p) => p.id !== projectWithDias.id)
                 }));
+                const hasTargetCol = cleaned.some((c) => c.estadoOriginal === projectWithDias.estado);
+                const targetColName = hasTargetCol
+                  ? projectWithDias.estado
+                  : !isClosedProjectState(projectWithDias.estado) && !isCanceledProjectState(projectWithDias.estado)
+                    ? UNASSIGNED_COLUMN
+                    : null;
+                if (!targetColName) return cleaned;
                 return cleaned.map((c) =>
-                  c.estadoOriginal === projectWithDias.estado
-                    ? { ...c, proyectos: [...c.proyectos, projectWithDias].sort((a, b) => a.orden - b.orden) }
+                  c.estadoOriginal === targetColName
+                    ? { ...c, proyectos: [...c.proyectos, projectWithDias].sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999)) }
                     : c
                 );
               });

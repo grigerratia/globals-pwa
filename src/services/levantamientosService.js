@@ -323,7 +323,7 @@ export async function deleteRemovedLevantamientoPhotos(removedPhotos = [], lev =
 export async function convertLevantamientoToProject({
   session,
   lev,
-  columnaDestino = 'Logística y Materiales'
+  columnaDestino = 'Sin Asignar'
 }) {
   const { data: opsProfiles } = await supabase
     .from('profiles')

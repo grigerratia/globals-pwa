@@ -120,6 +120,7 @@ function parseComment(rawText) {
 export default function ProjectDetailModal({
   proyectoId,
   estados,
+  showBoardColumn = true,
   onClose,
   onProjectUpdated,
   onProjectDeleted,
@@ -739,11 +740,13 @@ export default function ProjectDetailModal({
 
           <div className={styles.headerMetaBar}>
             <div className={styles.phaseWrap}>
-              <CustomSelect
-                value={proyecto.estado}
-                options={(estados || []).filter((e) => !/ocult/i.test(String(e || '')))}
-                onChange={(val) => handleChange('estado', val)}
-              />
+              {showBoardColumn && (estados || []).length > 0 && (
+                <CustomSelect
+                  value={proyecto.estado}
+                  options={(estados || []).filter((e) => !/ocult/i.test(String(e || '')))}
+                  onChange={(val) => handleChange('estado', val)}
+                />
+              )}
 
               {isManager && !isClosed && (
                 !confirmComplete ? (

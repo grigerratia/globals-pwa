@@ -22,14 +22,7 @@ import ProjectDetailModal from '../Modals/ProjectDetailModal';
 import CanceladosModal from '../Modals/CanceladosModal';
 import styles from './TrabajosView.module.scss';
 
-const DEFAULT_ESTADOS = [
-  'Levantamiento Técnico',
-  'Diseño y Aprobación',
-  'Logística y Materiales',
-  'En Fabricación',
-  'Instalación y Montaje',
-  'Entregado y Cerrado'
-];
+const UNASSIGNED_COLUMN = 'Sin Asignar';
 
 function calcDays(p) {
   const ref = p?.fecha_ultima_actualizacion || p?.fecha_creacion;
@@ -45,17 +38,6 @@ function isClosedState(estado) {
 
 function isCanceledState(estado) {
   return String(estado || '').toLowerCase().includes('cancelado');
-}
-
-function getShortPhaseLabel(estado) {
-  const e = String(estado || '').toLowerCase();
-  if (e.includes('levantamiento')) return 'Levantamiento';
-  if (e.includes('diseñ') || e.includes('disen')) return 'Diseño';
-  if (e.includes('logíst') || e.includes('logist') || e.includes('material') || e.includes('compra')) return 'Logística';
-  if (e.includes('fabricac') || e.includes('taller')) return 'Fabricación';
-  if (e.includes('instalac') || e.includes('montaje')) return 'Instalación';
-  if (e.includes('entregado') || e.includes('cerrado')) return 'Entregado';
-  return estado;
 }
 
 function getDeliveryBlock(p) {
@@ -113,7 +95,6 @@ export default function TrabajosView() {
   const canManage = isSuperAdmin(rol);
 
   const [proyectos, setProyectos] = useState([]);
-  const [estados, setEstados] = useState(DEFAULT_ESTADOS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -127,14 +108,11 @@ export default function TrabajosView() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [colsRes, proysRes] = await Promise.all([
-        supabase.from('columnas').select('nombre').order('orden', { ascending: true }),
-        supabase.from('proyectos').select('*').order('fecha_ultima_actualizacion', { ascending: false })
-      ]);
+      const proysRes = await supabase
+        .from('proyectos')
+        .select('*')
+        .order('fecha_ultima_actualizacion', { ascending: false });
 
-      if (colsRes.data?.length) {
-        setEstados(colsRes.data.map((c) => c.nombre));
-      }
       if (proysRes.error) throw proysRes.error;
       const visibleProys = (proysRes.data || []).filter((p) =>
         isUserAssignedToProject(p, { userId, email: userEmail, rol })
@@ -151,15 +129,12 @@ export default function TrabajosView() {
   useEffect(() => {
     let mounted = true;
 
-    Promise.all([
-      supabase.from('columnas').select('nombre').order('orden', { ascending: true }),
-      supabase.from('proyectos').select('*').order('fecha_ultima_actualizacion', { ascending: false })
-    ])
-      .then(([colsRes, proysRes]) => {
+    supabase
+      .from('proyectos')
+      .select('*')
+      .order('fecha_ultima_actualizacion', { ascending: false })
+      .then((proysRes) => {
         if (!mounted) return;
-        if (colsRes.data?.length) {
-          setEstados(colsRes.data.map((c) => c.nombre));
-        }
         if (proysRes.error) throw proysRes.error;
         const visibleProys = (proysRes.data || []).filter((p) =>
           isUserAssignedToProject(p, { userId, email: userEmail, rol })
@@ -213,7 +188,7 @@ export default function TrabajosView() {
     const nowIso = new Date().toISOString();
     const record = {
       ...cleanData,
-      estado: cleanData.estado || estados[0] || 'Levantamiento Técnico',
+      estado: UNASSIGNED_COLUMN,
       encargados,
       orden: 999,
       fecha_creacion: nowIso,
@@ -357,9 +332,6 @@ export default function TrabajosView() {
           <h3 className={styles.rowTitle}>{p.titulo}</h3>
           <div className={styles.rowMeta}>
             {client && <span>{client}</span>}
-            {p.estado && scope === 'activos' && (
-              <span className={styles.phaseText}>{getShortPhaseLabel(p.estado)}</span>
-            )}
             {mats && (
               <span className={mats.allDone ? styles.okText : styles.warnText}>
                 {mats.allDone ? 'Materiales listos' : `Materiales ${mats.bought}/${mats.total}`}
@@ -527,7 +499,8 @@ export default function TrabajosView() {
 
       {showAddModal && (
         <AddProjectModal
-          columnaEstado={estados[0] || 'Levantamiento Técnico'}
+          columnaEstado={UNASSIGNED_COLUMN}
+          showPhase={false}
           onClose={() => setShowAddModal(false)}
           onAdd={handleAddProject}
         />
@@ -540,7 +513,8 @@ export default function TrabajosView() {
       {selectedId && (
         <ProjectDetailModal
           proyectoId={selectedId}
-          estados={estados}
+          estados={[]}
+          showBoardColumn={false}
           session={session}
           onClose={() => setSelectedId(null)}
           onProjectUpdated={(updated) => {

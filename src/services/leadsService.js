@@ -212,7 +212,7 @@ export async function convertLeadToPendiente({ session, profile, lead }) {
 export async function convertLeadToProject({
   session,
   lead,
-  columnaDestino = 'Levantamiento Técnico'
+  columnaDestino = 'Sin Asignar'
 }) {
   const { data: profiles } = await supabase
     .from('profiles')

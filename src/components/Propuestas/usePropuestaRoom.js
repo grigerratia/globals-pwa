@@ -90,7 +90,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Producción / acciones
-  const [columnaDestino, setColumnaDestino] = useState('Logística y Materiales');
+  const [columnaDestino, setColumnaDestino] = useState('Sin Asignar');
   const [actionLoading, setActionLoading] = useState(false);
 
   const messagesEndRef = useRef(null);

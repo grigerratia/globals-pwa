@@ -6,7 +6,10 @@ import styles from './KanbanColumn.module.scss';
 import KanbanCard from '../KanbanCard/KanbanCard';
 
 function getPhasePalette(titulo) {
-  const t = String(titulo || '').toLowerCase();
+  const t = String(titulo || '').toLowerCase().trim();
+  if (t === 'sin asignar') {
+    return { head: '#475569', accent: '#475569', body: '#F8FAFC', border: '#E2E8F0' };
+  }
   if (t.includes('levantamiento') || t.includes('conversaci') || t.includes('presupuesto')) {
     return { head: '#2563EB', accent: '#2563EB', body: '#F4F8FF', border: '#DCE7FD' };
   }
@@ -47,8 +50,9 @@ export default function KanbanColumn({
   const [draftTitle, setDraftTitle] = useState(titulo);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const isSystemArchived = String(titulo || '').toLowerCase() === 'archivado';
-  const canDragColumn = Boolean(canManageBoard && !isSystemArchived && !isEditingTitle && !isOverlay);
+  const lowTitle = String(titulo || '').trim().toLowerCase();
+  const isFixedColumn = lowTitle === 'archivado' || lowTitle === 'sin asignar';
+  const canDragColumn = Boolean(canManageBoard && !isFixedColumn && !isEditingTitle && !isOverlay);
 
   const {
     attributes,
@@ -133,7 +137,7 @@ export default function KanbanColumn({
                 className={styles.titulo}
                 title={titulo}
                 onDoubleClick={() => {
-                  if (canManageBoard && !isSystemArchived && onRenameColumn) {
+                  if (canManageBoard && !isFixedColumn && onRenameColumn) {
                     setDraftTitle(titulo);
                     setIsEditingTitle(true);
                   }
@@ -144,7 +148,7 @@ export default function KanbanColumn({
               <span className={styles.contador}>{cantidad}</span>
             </div>
 
-            {canManageBoard && !isSystemArchived && (
+            {canManageBoard && !isFixedColumn && (
               <div className={styles.headerActions} onPointerDown={(e) => e.stopPropagation()}>
                 <GripHorizontal size={14} style={{ opacity: 0.75, marginRight: '2px' }} />
                 {onRenameColumn && (
@@ -181,9 +185,9 @@ export default function KanbanColumn({
         )}
       </div>
 
-      {confirmDelete && canManageBoard && !isSystemArchived && (
+      {confirmDelete && canManageBoard && !isFixedColumn && (
         <div className={styles.deleteConfirmBar}>
-          <span>{cantidad > 0 ? `¿Eliminar y mover ${cantidad}?` : '¿Eliminar columna?'}</span>
+          <span>{cantidad > 0 ? `¿Eliminar? ${cantidad} a Sin Asignar` : '¿Eliminar columna?'}</span>
           <div>
             <button
               type="button"

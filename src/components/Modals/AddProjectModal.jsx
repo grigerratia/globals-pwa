@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X, ChevronDown, ChevronUp } from 'lucide-react';
 import styles from './AddProjectModal.module.scss';
 
-export default function AddProjectModal({ columnaEstado, onClose, onAdd }) {
+export default function AddProjectModal({ columnaEstado = 'Sin Asignar', showPhase = true, onClose, onAdd }) {
   const [clienteEmpresa, setClienteEmpresa] = useState('');
   const [titulo, setTitulo] = useState('');
   const [notas, setNotas] = useState('');
@@ -37,8 +37,8 @@ export default function AddProjectModal({ columnaEstado, onClose, onAdd }) {
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         <div className={styles.header}>
           <div>
-            <h2>Nuevo proyecto</h2>
-            <span>Fase: {columnaEstado}</span>
+            <h2>Nuevo trabajo</h2>
+            {showPhase && columnaEstado && <span>Columna: {columnaEstado}</span>}
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} disabled={saving}>
             <X size={18} />
