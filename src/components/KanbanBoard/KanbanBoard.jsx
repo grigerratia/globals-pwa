@@ -274,6 +274,7 @@ export default function KanbanBoard({ session: sessionProp }) {
   };
 
   const handleAgregarProyectoSubmit = async (nuevoProyectoData) => {
+    if (!canEditColumns) return;
     let encargados = nuevoProyectoData.encargados || [];
     const { data: _allEmps } = await supabase.rpc('get_empleados');
     const superusers = (_allEmps || []).filter((e) => {
@@ -746,14 +747,16 @@ export default function KanbanBoard({ session: sessionProp }) {
             <span className={styles.hideOnMobile}>Lista</span>
           </button>
 
-          <button
-            type="button"
-            className={styles.btnQuickAdd}
-            onClick={() => setAddProjectColumnId(estados[0] || 'Levantamiento Técnico')}
-          >
-            <Plus size={17} />
-            <span className={styles.hideOnMobile}>Trabajo</span>
-          </button>
+          {canEditColumns && (
+            <button
+              type="button"
+              className={styles.btnQuickAdd}
+              onClick={() => setAddProjectColumnId(estados[0] || 'Levantamiento Técnico')}
+            >
+              <Plus size={17} />
+              <span className={styles.hideOnMobile}>Trabajo</span>
+            </button>
+          )}
 
           {canManageBoard && (
             <>
@@ -817,13 +820,15 @@ export default function KanbanBoard({ session: sessionProp }) {
           >
             <Clock size={12} /> +3 días
           </button>
-          <button
-            type="button"
-            className={`${styles.quickPill} ${quickFilter === 'mios' ? styles.pillActive : ''}`}
-            onClick={() => setQuickFilter(quickFilter === 'mios' ? 'todos' : 'mios')}
-          >
-            <User size={12} /> Míos
-          </button>
+          {canEditColumns && (
+            <button
+              type="button"
+              className={`${styles.quickPill} ${quickFilter === 'mios' ? styles.pillActive : ''}`}
+              onClick={() => setQuickFilter(quickFilter === 'mios' ? 'todos' : 'mios')}
+            >
+              <User size={12} /> Míos
+            </button>
+          )}
 
           <span className={styles.pillDivider} />
 
@@ -891,7 +896,7 @@ export default function KanbanBoard({ session: sessionProp }) {
                     cantidad={col.proyectos.length}
                     proyectos={col.proyectos}
                     idEstado={col.estadoOriginal}
-                    onAddProject={() => setAddProjectColumnId(col.estadoOriginal)}
+                    onAddProject={canEditColumns ? () => setAddProjectColumnId(col.estadoOriginal) : undefined}
                     onCardClick={setProyectoDetalleId}
                     canManageBoard={canEditColumns}
                     onRenameColumn={canEditColumns ? handleUpdateColumna : undefined}
@@ -925,8 +930,8 @@ export default function KanbanBoard({ session: sessionProp }) {
           </DragOverlay>
         </DndContext>
 
-        {isAddColumnOpen && <AddColumnModal onClose={() => setIsAddColumnOpen(false)} onAdd={agregarColumnaSubmit} />}
-        {addProjectColumnId && (
+        {isAddColumnOpen && canEditColumns && <AddColumnModal onClose={() => setIsAddColumnOpen(false)} onAdd={agregarColumnaSubmit} />}
+        {addProjectColumnId && canEditColumns && (
           <AddProjectModal
             columnaEstado={addProjectColumnId}
             onClose={() => setAddProjectColumnId(null)}

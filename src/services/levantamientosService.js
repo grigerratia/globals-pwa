@@ -167,6 +167,11 @@ export async function saveLevantamiento({ session, existingId = null, payload, n
   let record;
 
   if (existingId) {
+    // Registrar auditoría antes del update para que listeners.js identifique al actor sin condición de carrera
+    await logAudit(session, 'Actualizó Hoja de Levantamiento', {
+      levantamiento_id: existingId,
+      cliente: payload.cliente_empresa
+    });
     const { data, error } = await supabase
       .from('levantamientos')
       .update({
@@ -214,15 +219,23 @@ export async function saveLevantamiento({ session, existingId = null, payload, n
     record = updated;
   }
 
-  logAudit(session, existingId ? 'Actualizó Hoja de Levantamiento' : 'Creó Hoja de Levantamiento', {
-    levantamiento_id: record.id,
-    cliente: record.cliente_empresa
-  });
+  if (!existingId) {
+    logAudit(session, 'Creó Hoja de Levantamiento', {
+      levantamiento_id: record.id,
+      cliente: record.cliente_empresa
+    });
+  }
 
   return record;
 }
 
 export async function deleteLevantamiento({ session, lev }) {
+  // Registrar auditoría antes del delete para evitar auto-notificación
+  await logAudit(session, 'Eliminó Hoja de Levantamiento', {
+    levantamiento_id: lev.id,
+    cliente: lev.cliente_empresa
+  });
+
   // Si el levantamiento ya fue convertido a propuesta o proyecto, conservar fotos compartidas
   if (!lev.propuesta_id && !lev.proyecto_id) {
     const fotos = Array.isArray(lev.fotos) ? lev.fotos : [];
@@ -234,11 +247,6 @@ export async function deleteLevantamiento({ session, lev }) {
   if (error) throw error;
 
   await supabase.from('leads').update({ levantamiento_id: null }).eq('levantamiento_id', String(lev.id)).catch(() => {});
-
-  logAudit(session, 'Eliminó Hoja de Levantamiento', {
-    levantamiento_id: lev.id,
-    cliente: lev.cliente_empresa
-  });
 }
 
 export async function convertLevantamientoToPropuesta({ session, lev, disenadorId = null }) {

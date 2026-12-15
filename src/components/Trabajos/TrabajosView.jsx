@@ -12,7 +12,7 @@ import {
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isBoardManager, isSuperAdmin } from '../../config/roles';
+import { isSuperAdmin } from '../../config/roles';
 import { isUserAssignedToProject } from '../../utils/visibility';
 import { extractSearchableText, matchesFuzzy } from '../../utils/fuzzySearch';
 import { logAudit } from '../../utils/audit';
@@ -109,7 +109,7 @@ export default function TrabajosView() {
   const rol = profile?.rol;
   const userId = session?.user?.id;
   const userEmail = session?.user?.email || profile?.email || '';
-  const canCreate = isBoardManager(rol) || rol === ROLES.VENTAS;
+  const canCreate = isSuperAdmin(rol);
   const canManage = isSuperAdmin(rol);
 
   const [proyectos, setProyectos] = useState([]);
@@ -190,6 +190,7 @@ export default function TrabajosView() {
   }, [fetchData, userId, userEmail, rol]);
 
   const handleAddProject = async (nuevoProyectoData) => {
+    if (!canCreate) return;
     let encargados = nuevoProyectoData.encargados || [];
     const { data: allEmps } = await supabase.rpc('get_empleados');
     const superusers = (allEmps || []).filter((e) => {

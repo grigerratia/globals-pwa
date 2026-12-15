@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin, isBoardManager, canUseDinamo, ROLES } from '../../config/roles';
+import { isSuperAdmin, canUseDinamo, ROLES } from '../../config/roles';
 import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
 import { sendDinamoMessage } from '../../services/ai/dinamoService';
 import TopHeader from '../TopHeader/TopHeader';
@@ -42,7 +42,7 @@ export default function PendientesView() {
   const { session, profile } = useAuth();
   const userId = session?.user?.id;
   const canAssignResponsable = isSuperAdmin(profile?.rol);
-  const canConvertLev = isBoardManager(profile?.rol);
+  const canConvertLev = isSuperAdmin(profile?.rol);
   const showVoiceDinamo = canUseDinamo(profile?.rol);
 
   const [tasks, setTasks] = useState([]);
@@ -1050,6 +1050,7 @@ export default function PendientesView() {
           disenadores={disenadores}
           canConvert={canConvertLev}
           canDelete={false}
+          isAdmin={canAssignResponsable}
           onClose={() => setActiveLevModal(null)}
           onSaved={() => {
             setActiveLevModal(null);

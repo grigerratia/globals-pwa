@@ -29,6 +29,7 @@ import {
 import { SignedAttachment } from '../Propuestas/SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
+import { isSuperAdmin } from '../../config/roles';
 import styles from './LevantamientosHub.module.scss';
 
 export default function LevantamientoEditorModal({
@@ -39,12 +40,16 @@ export default function LevantamientoEditorModal({
   empleados = [],
   disenadores = [],
   isOnline = true,
-  canConvert = true,
+  isAdmin: isAdminProp,
+  canConvert = false,
   canDelete = false,
   onClose,
   onSaved
 }) {
   const navigate = useNavigate();
+  const isAdmin = isAdminProp !== undefined ? isAdminProp : isSuperAdmin(profile?.rol);
+  const canConvertEffective = Boolean(canConvert && isAdmin);
+  const canDeleteEffective = Boolean(canDelete && isAdmin);
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
 
   const [clienteEmpresa, setClienteEmpresa] = useState(
@@ -134,6 +139,10 @@ export default function LevantamientoEditorModal({
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
+    if (!initialLev && !isAdmin) {
+      setError('Solo los administradores pueden crear nuevos levantamientos.');
+      return null;
+    }
     if (!clienteEmpresa.trim()) {
       setError('El nombre de la empresa o cliente es obligatorio.');
       return null;
@@ -256,6 +265,7 @@ export default function LevantamientoEditorModal({
   };
 
   const handleSendToPropuesta = async () => {
+    if (!canConvertEffective) return;
     if (!navigator.onLine) {
       setError('Conéctate a internet para enviar esta hoja a Propuestas.');
       return;
@@ -284,6 +294,7 @@ export default function LevantamientoEditorModal({
   };
 
   const handleSendToProject = async () => {
+    if (!canConvertEffective) return;
     if (!navigator.onLine) {
       setError('Conéctate a internet para crear un proyecto en el Tablero.');
       return;
@@ -348,7 +359,7 @@ export default function LevantamientoEditorModal({
                 <Download size={17} />
               </button>
             )}
-            {initialLev && (canDelete || isOfflineItem) && (
+            {initialLev && (canDeleteEffective || isOfflineItem) && (
               confirmDelete ? (
                 <div className={styles.inlineConfirm}>
                   <span>¿Eliminar?</span>
@@ -469,14 +480,28 @@ export default function LevantamientoEditorModal({
 
             <div className={styles.field}>
               <label>Responsable del levantamiento</label>
-              <select value={responsableId} onChange={(e) => setResponsableId(e.target.value)}>
-                <option value="">Seleccionar responsable...</option>
-                {empleados.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.nombre || emp.email}
-                  </option>
-                ))}
-              </select>
+              {isAdmin ? (
+                <select value={responsableId} onChange={(e) => setResponsableId(e.target.value)}>
+                  <option value="">Seleccionar responsable...</option>
+                  {empleados.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.nombre || emp.email}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={
+                    empleados.find((emp) => emp.id === responsableId)?.nombre ||
+                    initialLev?.responsable_nombre ||
+                    profile?.nombre ||
+                    'Asignado'
+                  }
+                  readOnly
+                  disabled
+                />
+              )}
             </div>
 
             <div className={styles.field}>
@@ -561,7 +586,7 @@ export default function LevantamientoEditorModal({
             )}
           </div>
 
-          {canConvert && !linkedProyecto && isOnline && !isOfflineItem && (
+          {canConvertEffective && !linkedProyecto && isOnline && !isOfflineItem && (
             <div className={styles.convertCard}>
               <h4>Usar esta hoja en Diseños o Trabajos</h4>
 

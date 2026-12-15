@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isBoardManager } from '../../config/roles';
+import { isSuperAdmin } from '../../config/roles';
 import { isUserRelatedToLevantamiento } from '../../utils/visibility';
 import TopHeader from '../TopHeader/TopHeader';
 import LevantamientoEditorModal from './LevantamientoEditorModal';
@@ -56,8 +56,10 @@ export default function LevantamientosHub() {
   const { session, profile, isOnline } = useAuth();
   const rol = profile?.rol;
   const userId = session?.user?.id;
-  const canConvert = isBoardManager(rol) || rol === ROLES.VENTAS;
-  const canDeleteAdmin = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
+  const isAdmin = isSuperAdmin(rol);
+  const canCreate = isAdmin;
+  const canConvert = isAdmin;
+  const canDeleteAdmin = isAdmin;
 
   const [onlineItems, setOnlineItems] = useState(() =>
     getCachedOnlineLevantamientos().filter((item) => isUserRelatedToLevantamiento(item, { userId, rol }))
@@ -218,10 +220,12 @@ export default function LevantamientosHub() {
                 </button>
               )}
 
-              <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
-                <Plus size={16} />
-                <span>Nuevo levantamiento</span>
-              </button>
+              {canCreate && (
+                <button type="button" className={styles.newBtn} onClick={() => setCreatingNew(true)}>
+                  <Plus size={16} />
+                  <span>Nuevo levantamiento</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -274,12 +278,19 @@ export default function LevantamientosHub() {
         ) : (
           <div className={styles.grid}>
             {filtered.map((lev) => {
-              const est = lev.isOfflinePending
-                ? { label: 'Por subir', color: '#C46F00' }
-                : LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
               const fotosCount =
                 (Array.isArray(lev.fotos) ? lev.fotos.length : 0) +
                 (Array.isArray(lev.pendingFiles) ? lev.pendingFiles.length : 0);
+              const needsFieldData =
+                !lev.isOfflinePending &&
+                (lev.estado === 'pendiente' || !lev.estado) &&
+                !String(lev.medidas || '').trim() &&
+                fotosCount === 0;
+              const est = lev.isOfflinePending
+                ? { label: 'Por subir', color: '#C46F00' }
+                : needsFieldData
+                  ? { label: 'Por llenar', color: '#C46F00' }
+                  : LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
               const dateInfo = formatStackedDate(lev.created_at);
 
               return (
@@ -337,12 +348,14 @@ export default function LevantamientosHub() {
         )}
       </main>
 
-      <button type="button" className={styles.mobileFab} onClick={() => setCreatingNew(true)}>
-        <Plus size={19} />
-        <span>Levantamiento</span>
-      </button>
+      {canCreate && (
+        <button type="button" className={styles.mobileFab} onClick={() => setCreatingNew(true)}>
+          <Plus size={19} />
+          <span>Levantamiento</span>
+        </button>
+      )}
 
-      {(creatingNew || selectedLev) && (
+      {((creatingNew && canCreate) || selectedLev) && (
         <LevantamientoEditorModal
           session={session}
           profile={profile}
@@ -350,8 +363,9 @@ export default function LevantamientosHub() {
           empleados={empleados}
           disenadores={disenadores}
           isOnline={isOnline}
+          isAdmin={isAdmin}
           canConvert={canConvert}
-          canDelete={canDeleteAdmin || (selectedLev && selectedLev.creado_por === session?.user?.id)}
+          canDelete={canDeleteAdmin}
           onClose={() => {
             setCreatingNew(false);
             setSelectedLev(null);

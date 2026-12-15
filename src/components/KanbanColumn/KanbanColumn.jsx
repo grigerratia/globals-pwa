@@ -213,12 +213,14 @@ export default function KanbanColumn({
         </SortableContext>
       </div>
 
-      <div className={styles.columnFooter}>
-        <button type="button" className={styles.botonAgregar} onClick={onAddProject}>
-          <Plus size={15} />
-          <span>Nuevo trabajo</span>
-        </button>
-      </div>
+      {onAddProject && (
+        <div className={styles.columnFooter}>
+          <button type="button" className={styles.botonAgregar} onClick={onAddProject}>
+            <Plus size={15} />
+            <span>Nuevo trabajo</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

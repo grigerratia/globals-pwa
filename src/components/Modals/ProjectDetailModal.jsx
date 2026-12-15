@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { formatDateVE, formatDateTimeVE } from '../../utils/kanbanRules';
 import { useAuth } from '../../context/AuthContext';
-import { isBoardManager, isMaster as isMasterRol } from '../../config/roles';
+import { isSuperAdmin } from '../../config/roles';
 import {
   isUserAssignedToProject,
   isUserRelatedToLevantamiento
@@ -649,10 +649,10 @@ export default function ProjectDetailModal({
   const esEstancado = !isClosed && diasEstancado >= 4;
 
   const userRole = String(authProfile?.rol || session?.user?.user_metadata?.rol || '').toLowerCase();
-  const isMaster = isMasterRol(authProfile?.rol) || userRole.includes('master');
-  const isAdminBuyer = isMaster || userRole.includes('admin') || userRole.includes('rrhh') || userRole.includes('logist');
-  const isManager = isMaster || isBoardManager(authProfile?.rol) || userRole.includes('comercial') || userRole.includes('operaciones');
-  const canCheckMateriales = isAdminBuyer || isManager;
+  const isAdmin = isSuperAdmin(authProfile?.rol);
+  const isAdminBuyer = isAdmin || userRole.includes('logist');
+  const isManager = isAdmin;
+  const canCheckMateriales = isAdminBuyer;
 
   const totalArchivos = (proyecto.archivos || []).length;
   const totalComentarios = comentarios.length;
@@ -1036,7 +1036,7 @@ export default function ProjectDetailModal({
                       </div>
                       {linkedLev.notas && <p className={styles.levNote}>{linkedLev.notas}</p>}
                     </div>
-                  ) : (
+                  ) : isAdmin ? (
                     <div className={styles.levEmptyBox}>
                       <div className={styles.levActionsRow}>
                         <button
@@ -1082,6 +1082,8 @@ export default function ProjectDetailModal({
                         </div>
                       )}
                     </div>
+                  ) : (
+                    <p className={styles.levNote}>Sin levantamiento técnico asignado.</p>
                   )}
                 </section>
 
@@ -1561,6 +1563,7 @@ export default function ProjectDetailModal({
           initialLev={linkedLev}
           linkedProyecto={proyecto}
           empleados={empleadosForLev}
+          isAdmin={isAdmin}
           canConvert={false}
           canDelete={isManager}
           onClose={() => setLevEditorOpen(false)}
