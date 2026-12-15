@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { Save, Play, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Save, Play, CheckCircle2, AlertCircle, Loader2, Sparkles, Plus, Check, X } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { getRoleLabel } from '../../config/roles';
 import styles from './MasterSystemConfig.module.scss';
@@ -21,18 +21,25 @@ function listToLines(list) {
 }
 
 function linesToList(text) {
-  return String(text || '')
-    .split(/[\n,]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return [
+    ...new Set(
+      String(text || '')
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ];
 }
 
 export default function MasterSystemConfig() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [testingAll, setTestingAll] = useState(false);
+  const [testingKey, setTestingKey] = useState('');
+  const [discovering, setDiscovering] = useState(false);
+  const [discovered, setDiscovered] = useState(null);
   const [message, setMessage] = useState({ type: '', text: '' });
-  const [testResults, setTestResults] = useState([]);
+  const [resultsByKey, setResultsByKey] = useState({});
   const [services, setServices] = useState(null);
 
   const [geminiText, setGeminiText] = useState('');
@@ -135,21 +142,87 @@ export default function MasterSystemConfig() {
     }
   };
 
-  const handleTestModels = async () => {
-    setTesting(true);
+  const configuredModels = useMemo(() => {
+    const g = linesToList(geminiText).map((id) => ({ provider: 'google', id }));
+    const c = linesToList(cohereText).map((id) => ({ provider: 'cohere', id }));
+    const q = linesToList(groqText).map((id) => ({ provider: 'groq', id }));
+    return [...g, ...c, ...q];
+  }, [geminiText, cohereText, groqText]);
+
+  const handleTestAllModels = async () => {
+    setTestingAll(true);
     setMessage({ type: '', text: '' });
-    setTestResults([]);
     try {
       const res = await apiFetch('/api/admin/system-config/test-ai', {
         method: 'POST',
         body: JSON.stringify(buildPayload())
       });
-      setTestResults(res?.results || []);
+      const next = {};
+      for (const r of res?.results || []) {
+        next[`${r.provider}:${r.id}`] = r;
+      }
+      setResultsByKey(next);
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'No se pudo probar los modelos.' });
     } finally {
-      setTesting(false);
+      setTestingAll(false);
     }
+  };
+
+  const handleTestSingleModel = async (provider, id) => {
+    const key = `${provider}:${id}`;
+    setTestingKey(key);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await apiFetch('/api/admin/system-config/test-ai', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...buildPayload(),
+          single: { provider, id }
+        })
+      });
+      const one = res?.results?.[0];
+      if (one) {
+        setResultsByKey((prev) => ({ ...prev, [key]: one }));
+      }
+    } catch (err) {
+      setResultsByKey((prev) => ({
+        ...prev,
+        [key]: {
+          id,
+          provider,
+          ok: false,
+          latencyMs: 0,
+          detail: err.message || 'Error probando modelo'
+        }
+      }));
+    } finally {
+      setTestingKey('');
+    }
+  };
+
+  const handleDiscoverModels = async () => {
+    setDiscovering(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await apiFetch('/api/admin/system-config/discover-ai');
+      setDiscovered(res?.providers || null);
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'No se pudieron consultar los modelos activos.' });
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleAddDiscoveredModel = (provider, id) => {
+    const appendIfMissing = (currentText, setter) => {
+      const existing = linesToList(currentText);
+      if (existing.includes(id)) return;
+      setter([...existing, id].join('\n'));
+    };
+    if (provider === 'google') appendIfMissing(geminiText, setGeminiText);
+    if (provider === 'cohere') appendIfMissing(cohereText, setCohereText);
+    if (provider === 'groq') appendIfMissing(groqText, setGroqText);
   };
 
   if (loading) {
@@ -229,17 +302,28 @@ export default function MasterSystemConfig() {
         <div className={styles.sectionHead}>
           <div>
             <h2>MODELOS DE IA</h2>
-            <p>Un modelo por línea en orden de prioridad.</p>
+            <p>Un modelo por línea en orden de prioridad. Admite nombres con prefijo (ej. openai/gpt-oss-20b).</p>
           </div>
-          <button
-            type="button"
-            className={styles.testBtn}
-            onClick={handleTestModels}
-            disabled={testing}
-          >
-            {testing ? <Loader2 size={15} className={styles.spin} /> : <Play size={15} />}
-            <span>{testing ? 'Probando...' : 'Probar modelos'}</span>
-          </button>
+          <div className={styles.headActions}>
+            <button
+              type="button"
+              className={styles.testBtn}
+              onClick={handleDiscoverModels}
+              disabled={discovering}
+            >
+              {discovering ? <Loader2 size={15} className={styles.spin} /> : <Sparkles size={15} />}
+              <span>{discovering ? 'Consultando...' : 'Detectar activos'}</span>
+            </button>
+            <button
+              type="button"
+              className={styles.testBtn}
+              onClick={handleTestAllModels}
+              disabled={testingAll || Boolean(testingKey)}
+            >
+              {testingAll ? <Loader2 size={15} className={styles.spin} /> : <Play size={15} />}
+              <span>{testingAll ? 'Probando todos...' : 'Probar todos'}</span>
+            </button>
+          </div>
         </div>
 
         <div className={styles.gridThree}>
@@ -249,7 +333,7 @@ export default function MasterSystemConfig() {
               rows={5}
               value={geminiText}
               onChange={(e) => setGeminiText(e.target.value)}
-              placeholder="gemini-3.5-flash-lite"
+              placeholder="gemini-3.1-flash-lite"
             />
           </label>
 
@@ -269,26 +353,106 @@ export default function MasterSystemConfig() {
               rows={5}
               value={groqText}
               onChange={(e) => setGroqText(e.target.value)}
-              placeholder="llama-3.3-70b-versatile"
+              placeholder="openai/gpt-oss-20b"
             />
           </label>
         </div>
 
-        {testResults.length > 0 && (
+        {discovered && (
+          <div className={styles.discoverBox}>
+            <div className={styles.discoverHead}>
+              <strong>MODELOS DETECTADOS EN TUS CUENTAS</strong>
+              <button
+                type="button"
+                className={styles.closeDiscoverBtn}
+                onClick={() => setDiscovered(null)}
+                aria-label="Cerrar modelos detectados"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className={styles.gridThree}>
+              {[
+                { key: 'google', title: 'Google Gemini', list: linesToList(geminiText) },
+                { key: 'cohere', title: 'Cohere', list: linesToList(cohereText) },
+                { key: 'groq', title: 'Groq', list: linesToList(groqText) }
+              ].map((prov) => {
+                const info = discovered[prov.key];
+                return (
+                  <div key={prov.key} className={styles.discoverCol}>
+                    <span className={styles.discoverColTitle}>{prov.title}</span>
+                    {!info?.ok ? (
+                      <span className={styles.errText}>{info?.error || 'Sin respuesta'}</span>
+                    ) : info.models.length === 0 ? (
+                      <span className={styles.mutedText}>Sin modelos disponibles</span>
+                    ) : (
+                      <div className={styles.discoverList}>
+                        {info.models.slice(0, 18).map((m) => {
+                          const alreadyAdded = prov.list.includes(m.id);
+                          return (
+                            <div key={m.id} className={styles.discoverRow}>
+                              <span className={styles.discoverId} title={m.label || m.id}>
+                                {m.id}
+                              </span>
+                              <button
+                                type="button"
+                                className={alreadyAdded ? styles.addedBtn : styles.addModelBtn}
+                                onClick={() => handleAddDiscoveredModel(prov.key, m.id)}
+                                disabled={alreadyAdded}
+                              >
+                                {alreadyAdded ? <Check size={13} /> : <Plus size={13} />}
+                                <span>{alreadyAdded ? 'Listo' : 'Agregar'}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {configuredModels.length > 0 && (
           <div className={styles.resultsList}>
-            {testResults.map((r) => (
-              <div key={`${r.provider}:${r.id}`} className={styles.resultRow}>
-                {r.ok ? (
-                  <CheckCircle2 size={15} className={styles.okIcon} />
-                ) : (
-                  <AlertCircle size={15} className={styles.errIcon} />
-                )}
-                <span className={styles.modelId}>{r.id}</span>
-                <span className={styles.provider}>{r.provider}</span>
-                <span className={styles.latency}>{r.latencyMs} ms</span>
-                <span className={r.ok ? styles.okText : styles.errText}>{r.detail}</span>
-              </div>
-            ))}
+            {configuredModels.map((item) => {
+              const key = `${item.provider}:${item.id}`;
+              const r = resultsByKey[key];
+              const isTestingThis = testingKey === key;
+              return (
+                <div key={key} className={styles.resultRow}>
+                  {isTestingThis ? (
+                    <Loader2 size={15} className={styles.spin} />
+                  ) : r ? (
+                    r.ok ? (
+                      <CheckCircle2 size={15} className={styles.okIcon} />
+                    ) : (
+                      <AlertCircle size={15} className={styles.errIcon} />
+                    )
+                  ) : (
+                    <span className={styles.idleDot} />
+                  )}
+                  <span className={styles.modelId}>{item.id}</span>
+                  <span className={styles.provider}>{item.provider}</span>
+                  <span className={styles.latency}>{r ? `${r.latencyMs} ms` : '—'}</span>
+                  <span className={r ? (r.ok ? styles.okText : styles.errText) : styles.mutedText}>
+                    {isTestingThis ? 'Probando...' : r ? r.detail : 'Sin probar'}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.rowTestBtn}
+                    onClick={() => handleTestSingleModel(item.provider, item.id)}
+                    disabled={testingAll || Boolean(testingKey)}
+                    title={`Probar ${item.id}`}
+                  >
+                    <Play size={12} />
+                    <span>Probar</span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
