@@ -285,6 +285,21 @@ export async function convertLeadToProject({
       };
     });
 
+  // Si el levantamiento ya estaba vinculado a un trabajo existente, enlazarlo al lead sin duplicar
+  if (linkedLev?.proyecto_id) {
+    const { data: existingProj } = await supabase
+      .from('proyectos')
+      .select('*')
+      .eq('id', linkedLev.proyecto_id)
+      .maybeSingle();
+    if (existingProj) {
+      const updatedLead = await updateLead(lead.id, {
+        proyecto_id: String(existingProj.id)
+      });
+      return { proyecto: existingProj, lead: updatedLead };
+    }
+  }
+
   const { data: created, error } = await supabase
     .from('proyectos')
     .insert([
@@ -311,15 +326,18 @@ export async function convertLeadToProject({
   if (error) throw error;
 
   if (linkedLev) {
-    await supabase
-      .from('levantamientos')
-      .update({
-        proyecto_id: String(created.id),
-        estado: 'en_proyecto',
-        updated_at: nowIso
-      })
-      .eq('id', linkedLev.id)
-      .catch(() => {});
+    try {
+      await supabase
+        .from('levantamientos')
+        .update({
+          proyecto_id: String(created.id),
+          estado: 'en_proyecto',
+          updated_at: nowIso
+        })
+        .eq('id', linkedLev.id);
+    } catch {
+      // no bloquear la conversión si falla la sincronización secundaria
+    }
   }
 
   const updatedLead = await updateLead(lead.id, {

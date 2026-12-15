@@ -112,12 +112,15 @@ export async function linkLevantamientoToProject({ session, lev, proyecto }) {
   const updatedProject = await syncLevantamientoPhotosToProject({ lev: updatedLev, proyecto });
 
   // Si existía un lead apuntando a este levantamiento sin proyecto aún, sincronizarlo también
-  await supabase
-    .from('leads')
-    .update({ proyecto_id: String(proyecto.id), updated_at: nowIso })
-    .eq('levantamiento_id', String(lev.id))
-    .is('proyecto_id', null)
-    .catch(() => {});
+  try {
+    await supabase
+      .from('leads')
+      .update({ proyecto_id: String(proyecto.id), updated_at: nowIso })
+      .eq('levantamiento_id', String(lev.id))
+      .is('proyecto_id', null);
+  } catch {
+    // sincronización secundaria opcional
+  }
 
   logAudit(session, 'Vinculó Levantamiento a Trabajo', {
     levantamiento_id: lev.id,
@@ -246,7 +249,11 @@ export async function deleteLevantamiento({ session, lev }) {
   const { error } = await supabase.from('levantamientos').delete().eq('id', lev.id);
   if (error) throw error;
 
-  await supabase.from('leads').update({ levantamiento_id: null }).eq('levantamiento_id', String(lev.id)).catch(() => {});
+  try {
+    await supabase.from('leads').update({ levantamiento_id: null }).eq('levantamiento_id', String(lev.id));
+  } catch {
+    // sincronización secundaria opcional
+  }
 }
 
 export async function convertLevantamientoToPropuesta({ session, lev, disenadorId = null }) {
@@ -418,12 +425,15 @@ export async function convertLevantamientoToProject({
     .eq('id', lev.id);
 
   // Si un Lead había creado este levantamiento, vincular también el proyecto al Lead
-  await supabase
-    .from('leads')
-    .update({ proyecto_id: String(created.id), updated_at: new Date().toISOString() })
-    .eq('levantamiento_id', String(lev.id))
-    .is('proyecto_id', null)
-    .catch(() => {});
+  try {
+    await supabase
+      .from('leads')
+      .update({ proyecto_id: String(created.id), updated_at: new Date().toISOString() })
+      .eq('levantamiento_id', String(lev.id))
+      .is('proyecto_id', null);
+  } catch {
+    // sincronización secundaria opcional
+  }
 
   logAudit(session, 'Convirtió Levantamiento en Trabajo', {
     levantamiento_id: lev.id,

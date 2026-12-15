@@ -276,5 +276,9 @@ export async function deletePendiente(taskOrId) {
   const { error } = await supabase.from('pendientes').delete().eq('id', id);
   if (error) throw error;
 
-  await supabase.from('leads').update({ pendiente_id: null }).eq('pendiente_id', String(id)).catch(() => {});
+  try {
+    await supabase.from('leads').update({ pendiente_id: null }).eq('pendiente_id', String(id));
+  } catch {
+    // no bloquear si falla limpiar el vínculo en leads
+  }
 }

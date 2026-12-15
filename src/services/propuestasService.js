@@ -788,26 +788,28 @@ export async function convertPropuestaToProject({
 
   // Si esta propuesta nació de un Levantamiento, mantener la cadena conectada hasta el Trabajo
   const originLevId = lev?.levantamiento_id || null;
-  if (originLevId) {
-    await supabase
-      .from('levantamientos')
-      .update({
-        proyecto_id: String(newProject.id),
-        estado: 'en_proyecto',
-        updated_at: nowIso
-      })
-      .eq('id', originLevId)
-      .catch(() => {});
-  } else {
-    await supabase
-      .from('levantamientos')
-      .update({
-        proyecto_id: String(newProject.id),
-        estado: 'en_proyecto',
-        updated_at: nowIso
-      })
-      .eq('propuesta_id', String(propuesta.id))
-      .catch(() => {});
+  try {
+    if (originLevId) {
+      await supabase
+        .from('levantamientos')
+        .update({
+          proyecto_id: String(newProject.id),
+          estado: 'en_proyecto',
+          updated_at: nowIso
+        })
+        .eq('id', originLevId);
+    } else {
+      await supabase
+        .from('levantamientos')
+        .update({
+          proyecto_id: String(newProject.id),
+          estado: 'en_proyecto',
+          updated_at: nowIso
+        })
+        .eq('propuesta_id', String(propuesta.id));
+    }
+  } catch {
+    // sincronización secundaria opcional
   }
 
   await supabase.from('propuesta_mensajes').insert([
