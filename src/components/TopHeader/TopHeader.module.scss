@@ -21,16 +21,8 @@
     background: var(--gold-gradient);
   }
 
-  &.season_navidad::before {
-    background: linear-gradient(90deg, #B91C1C 0%, #D97706 50%, #15803D 100%);
-  }
-
-  &.season_ano_nuevo::before {
-    background: linear-gradient(90deg, #B45309 0%, #F59E0B 50%, #FDE68A 100%);
-  }
-
-  &.season_personalizado::before {
-    background: var(--season-accent, var(--gold-gradient));
+  &.seasonActive::before {
+    background: var(--season-bg, var(--gold-gradient));
   }
 
   @media (max-width: 640px) {
@@ -382,28 +374,13 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  padding: 0.34rem 2.2rem;
-  background: #FFFBF5;
-  border-bottom: 1px solid #F3E8D8;
-  font-size: 0.79rem;
-  font-weight: 500;
-  color: var(--ink-primary);
+  padding: 0.42rem 2.35rem;
+  background: var(--season-bg, linear-gradient(90deg, #B91C1C 0%, #15803D 100%));
+  color: var(--season-ink, #FFFFFF);
+  font-size: 0.81rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   text-align: center;
-
-  &.banner_navidad {
-    background: linear-gradient(90deg, #FEF2F2 0%, #FFFBEB 50%, #F0FDF4 100%);
-    border-bottom-color: #E5E7EB;
-  }
-
-  &.banner_ano_nuevo {
-    background: #FFFBEB;
-    border-bottom-color: #FDE68A;
-  }
-
-  &.banner_personalizado {
-    background: #F8FAFC;
-    border-bottom: 1px solid color-mix(in srgb, var(--season-accent, #F29718) 28%, #E5E7EB);
-  }
 }
 
 .seasonBannerText {
@@ -420,14 +397,15 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--season-ink, #FFFFFF);
+  opacity: 0.82;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 
   &:hover {
-    color: var(--ink-primary);
-    background: rgba(15, 23, 42, 0.06);
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.16);
   }
 }

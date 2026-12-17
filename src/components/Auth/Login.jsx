@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../../supabase';
 import { useSeasonalTheme } from '../../context/SeasonalThemeContext';
+import { buildSeasonBackground, getSeasonTextColor } from '../../utils/seasonalColors';
 import styles from './Login.module.scss';
 
 export default function Login() {
@@ -14,6 +15,13 @@ export default function Login() {
   const [isRegistering, setIsRegistering] = useState(false);
   const { seasonalTheme } = useSeasonalTheme();
   const seasonMode = seasonalTheme?.mode || 'none';
+  const seasonStyle =
+    seasonMode !== 'none'
+      ? {
+          '--season-bg': buildSeasonBackground(seasonalTheme),
+          '--season-ink': getSeasonTextColor(seasonalTheme)
+        }
+      : undefined;
   const seasonBadgeIcon =
     seasonMode === 'navidad'
       ? '🎄'
@@ -74,12 +82,8 @@ export default function Login() {
   return (
     <div className={styles.container}>
       <div
-        className={`${styles.card} ${seasonMode !== 'none' ? styles[`season_${seasonMode}`] || '' : ''}`}
-        style={
-          seasonMode === 'personalizado'
-            ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
-            : undefined
-        }
+        className={`${styles.card} ${seasonMode !== 'none' ? styles.seasonActive : ''}`}
+        style={seasonStyle}
       >
         <h2>{isRegistering ? 'Solicitar Acceso' : 'Iniciar Sesión'}</h2>
         <p className={styles.subtitle}>Gestor de Proyectos Global&apos;s</p>

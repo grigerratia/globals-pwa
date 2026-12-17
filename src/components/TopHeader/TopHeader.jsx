@@ -18,6 +18,7 @@ import {
 import BellNotifications from '../KanbanBoard/BellNotifications';
 import { useAuth } from '../../context/AuthContext';
 import { useSeasonalTheme } from '../../context/SeasonalThemeContext';
+import { buildSeasonBackground, getSeasonTextColor } from '../../utils/seasonalColors';
 import { apiFetch } from '../../services/api';
 import {
   ROLES,
@@ -53,6 +54,13 @@ export default function TopHeader({ session: sessionProp, currentView }) {
 
   const seasonMode = seasonalTheme?.mode || 'none';
   const seasonMessage = String(seasonalTheme?.message || '').trim();
+  const seasonStyle =
+    seasonMode !== 'none'
+      ? {
+          '--season-bg': buildSeasonBackground(seasonalTheme),
+          '--season-ink': getSeasonTextColor(seasonalTheme)
+        }
+      : undefined;
   const bannerKey = seasonMode !== 'none' && seasonMessage ? `${seasonMode}:${seasonMessage}` : '';
   const showSeasonBanner = Boolean(bannerKey && dismissedBannerKey !== bannerKey);
 
@@ -143,12 +151,8 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   return (
     <>
       <header
-        className={`${styles.topHeader} ${seasonMode !== 'none' ? styles[`season_${seasonMode}`] || '' : ''}`}
-        style={
-          seasonMode === 'personalizado'
-            ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
-            : undefined
-        }
+        className={`${styles.topHeader} ${seasonMode !== 'none' ? styles.seasonActive : ''}`}
+        style={seasonStyle}
       >
         <div className={styles.leftGroup}>
           <button type="button" className={styles.logoBtn} onClick={() => goTo('/operaciones')} title="Inicio">
@@ -230,14 +234,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
       </header>
 
       {showSeasonBanner && (
-        <div
-          className={`${styles.seasonBanner} ${styles[`banner_${seasonMode}`] || ''}`}
-          style={
-            seasonMode === 'personalizado'
-              ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
-              : undefined
-          }
-        >
+        <div className={styles.seasonBanner} style={seasonStyle}>
           <span className={styles.seasonBannerText}>
             {seasonMode === 'navidad' && '🎄 '}
             {seasonMode === 'ano_nuevo' && '🥂 '}

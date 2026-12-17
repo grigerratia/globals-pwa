@@ -27,7 +27,7 @@ export default function SeasonalOverlay() {
   const mode = seasonalTheme.mode;
   const customStyle =
     mode === 'personalizado'
-      ? { '--season-particle-color': seasonalTheme.custom_color || '#F29718' }
+      ? { '--season-particle-color': seasonalTheme.color_1 || seasonalTheme.custom_color || '#F29718' }
       : undefined;
 
   return (

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { BACKEND_URL } from '../services/api';
+import { SEASON_PRESETS, isHexColor } from '../utils/seasonalColors';
 
 const STORAGE_KEY = 'globals_seasonal_theme';
 
@@ -7,18 +8,31 @@ const DEFAULT_THEME = {
   mode: 'none',
   message: '',
   effect: false,
-  custom_color: '#F29718',
+  bg_style: 'gradient',
+  color_1: '#B91C1C',
+  color_2: '#15803D',
+  custom_color: '#B91C1C',
   custom_emoji: ''
 };
 
 function sanitizeClientTheme(raw) {
   if (!raw || typeof raw !== 'object') return DEFAULT_THEME;
   const mode = ['none', 'navidad', 'ano_nuevo', 'personalizado'].includes(raw.mode) ? raw.mode : 'none';
+  const preset = SEASON_PRESETS[mode] || SEASON_PRESETS.navidad;
+  const color1 = isHexColor(raw.color_1)
+    ? raw.color_1
+    : isHexColor(raw.custom_color)
+      ? raw.custom_color
+      : preset.color_1;
+  const color2 = isHexColor(raw.color_2) ? raw.color_2 : preset.color_2;
   return {
     mode,
     message: String(raw.message || '').trim(),
     effect: Boolean(raw.effect),
-    custom_color: /^#[0-9a-fA-F]{6}$/.test(String(raw.custom_color || '')) ? raw.custom_color : '#F29718',
+    bg_style: raw.bg_style === 'solid' ? 'solid' : 'gradient',
+    color_1: color1,
+    color_2: color2,
+    custom_color: color1,
     custom_emoji: String(raw.custom_emoji || '').trim()
   };
 }

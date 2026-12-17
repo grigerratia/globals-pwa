@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Save, Play, CheckCircle2, AlertCircle, Loader2, Sparkles, Plus, Check, X } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { getRoleLabel } from '../../config/roles';
+import { SEASON_PRESETS, buildSeasonBackground, getSeasonTextColor } from '../../utils/seasonalColors';
 import styles from './MasterSystemConfig.module.scss';
 
 const VOICE_OPTIONS = ['Puck', 'Kore', 'Aoede', 'Charon', 'Fenrir', 'Zephyr'];
@@ -65,7 +66,9 @@ export default function MasterSystemConfig() {
   const [seasonMode, setSeasonMode] = useState('navidad');
   const [seasonMessage, setSeasonMessage] = useState("¡Feliz Navidad, equipo Global's!");
   const [seasonEffect, setSeasonEffect] = useState(true);
-  const [seasonCustomColor, setSeasonCustomColor] = useState('#F29718');
+  const [seasonBgStyle, setSeasonBgStyle] = useState('gradient');
+  const [seasonColor1, setSeasonColor1] = useState('#B91C1C');
+  const [seasonColor2, setSeasonColor2] = useState('#15803D');
   const [seasonCustomEmoji, setSeasonCustomEmoji] = useState('✨');
 
   const hydrate = (cfg) => {
@@ -84,11 +87,15 @@ export default function MasterSystemConfig() {
     setFontSizeDefault(cfg.ui_font_size_default || 16);
     setFontSizesByUser(cfg.ui_font_sizes_by_user || {});
     if (cfg.seasonal_theme) {
-      setSeasonMode(cfg.seasonal_theme.mode || 'none');
-      setSeasonMessage(cfg.seasonal_theme.message || '');
-      setSeasonEffect(cfg.seasonal_theme.effect !== false);
-      setSeasonCustomColor(cfg.seasonal_theme.custom_color || '#F29718');
-      setSeasonCustomEmoji(cfg.seasonal_theme.custom_emoji || '');
+      const st = cfg.seasonal_theme;
+      const preset = SEASON_PRESETS[st.mode] || SEASON_PRESETS.navidad;
+      setSeasonMode(st.mode || 'none');
+      setSeasonMessage(st.message || '');
+      setSeasonEffect(st.effect !== false);
+      setSeasonBgStyle(st.bg_style === 'solid' ? 'solid' : 'gradient');
+      setSeasonColor1(st.color_1 || st.custom_color || preset.color_1);
+      setSeasonColor2(st.color_2 || preset.color_2);
+      setSeasonCustomEmoji(st.custom_emoji || '');
     }
   };
 
@@ -127,13 +134,26 @@ export default function MasterSystemConfig() {
 
   const handleSeasonModeChange = (nextMode) => {
     setSeasonMode(nextMode);
-    if (nextMode === 'navidad' || nextMode === 'ano_nuevo') {
+    const preset = SEASON_PRESETS[nextMode];
+    if (preset) {
+      setSeasonBgStyle(preset.bg_style);
+      setSeasonColor1(preset.color_1);
+      setSeasonColor2(preset.color_2);
       const trimmed = seasonMessage.trim();
       const isDefaultOther = Object.values(SEASON_DEFAULT_MESSAGES).includes(trimmed);
       if (!trimmed || isDefaultOther) {
-        setSeasonMessage(SEASON_DEFAULT_MESSAGES[nextMode]);
+        setSeasonMessage(preset.message);
       }
     }
+  };
+
+  const previewTheme = {
+    mode: seasonMode,
+    bg_style: seasonBgStyle,
+    color_1: seasonColor1,
+    color_2: seasonColor2,
+    custom_color: seasonColor1,
+    custom_emoji: seasonCustomEmoji
   };
 
   const buildPayload = () => ({
@@ -154,7 +174,10 @@ export default function MasterSystemConfig() {
       mode: seasonMode,
       message: seasonMessage.trim(),
       effect: seasonEffect,
-      custom_color: seasonCustomColor || '#F29718',
+      bg_style: seasonBgStyle,
+      color_1: seasonColor1 || '#B91C1C',
+      color_2: seasonColor2 || '#15803D',
+      custom_color: seasonColor1 || '#B91C1C',
       custom_emoji: seasonCustomEmoji.trim()
     }
   });
@@ -620,46 +643,102 @@ export default function MasterSystemConfig() {
           </label>
 
           {seasonMode !== 'none' && (
-            <label className={styles.field}>
-              <span>Mensaje para el equipo (opcional)</span>
-              <input
-                type="text"
-                maxLength={120}
-                value={seasonMessage}
-                onChange={(e) => setSeasonMessage(e.target.value)}
-                placeholder="Dejar vacío para ocultar la franja de texto"
-              />
-            </label>
+            <>
+              <label className={styles.field}>
+                <span>Mensaje para el equipo (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={seasonMessage}
+                  onChange={(e) => setSeasonMessage(e.target.value)}
+                  placeholder="Dejar vacío para ocultar la franja de texto"
+                />
+              </label>
+
+              <label className={styles.field}>
+                <span>Estilo de fondo</span>
+                <select value={seasonBgStyle} onChange={(e) => setSeasonBgStyle(e.target.value)}>
+                  <option value="gradient">Degradado (2 colores)</option>
+                  <option value="solid">Color sólido</option>
+                </select>
+              </label>
+
+              <label className={styles.field}>
+                <span>{seasonBgStyle === 'solid' ? 'Color de fondo' : 'Color 1 (inicio)'}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <input
+                    type="color"
+                    value={seasonColor1}
+                    onChange={(e) => setSeasonColor1(e.target.value)}
+                    style={{ width: '54px', height: '38px', padding: '0.2rem', cursor: 'pointer', flexShrink: 0 }}
+                  />
+                  <input
+                    type="text"
+                    value={seasonColor1}
+                    maxLength={7}
+                    onChange={(e) => setSeasonColor1(e.target.value)}
+                    aria-label="Código hexadecimal color 1"
+                  />
+                </div>
+              </label>
+
+              {seasonBgStyle === 'gradient' && (
+                <label className={styles.field}>
+                  <span>Color 2 (fin)</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <input
+                      type="color"
+                      value={seasonColor2}
+                      onChange={(e) => setSeasonColor2(e.target.value)}
+                      style={{ width: '54px', height: '38px', padding: '0.2rem', cursor: 'pointer', flexShrink: 0 }}
+                    />
+                    <input
+                      type="text"
+                      value={seasonColor2}
+                      maxLength={7}
+                      onChange={(e) => setSeasonColor2(e.target.value)}
+                      aria-label="Código hexadecimal color 2"
+                    />
+                  </div>
+                </label>
+              )}
+            </>
           )}
 
           {seasonMode === 'personalizado' && (
-            <>
-              <label className={styles.field}>
-                <span>Color de acento</span>
-                <input
-                  type="color"
-                  value={seasonCustomColor}
-                  onChange={(e) => setSeasonCustomColor(e.target.value)}
-                  style={{ height: '40px', padding: '0.2rem 0.35rem', cursor: 'pointer' }}
-                />
-              </label>
-
-              <label className={styles.field}>
-                <span>Ícono o emoji (opcional)</span>
-                <input
-                  type="text"
-                  maxLength={8}
-                  value={seasonCustomEmoji}
-                  onChange={(e) => setSeasonCustomEmoji(e.target.value)}
-                  placeholder="Ej. 🎉"
-                />
-              </label>
-            </>
+            <label className={styles.field}>
+              <span>Ícono o emoji (opcional)</span>
+              <input
+                type="text"
+                maxLength={8}
+                value={seasonCustomEmoji}
+                onChange={(e) => setSeasonCustomEmoji(e.target.value)}
+                placeholder="Ej. 🎉"
+              />
+            </label>
           )}
         </div>
 
         {seasonMode !== 'none' && (
-          <div className={styles.toggles}>
+          <>
+            <div
+              style={{
+                borderRadius: '8px',
+                padding: '0.48rem 0.9rem',
+                background: buildSeasonBackground(previewTheme),
+                color: getSeasonTextColor(previewTheme),
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                textAlign: 'center'
+              }}
+            >
+              {seasonMode === 'navidad' && '🎄 '}
+              {seasonMode === 'ano_nuevo' && '🥂 '}
+              {seasonMode === 'personalizado' && seasonCustomEmoji ? `${seasonCustomEmoji} ` : ''}
+              {seasonMessage.trim() || 'Vista previa del color en la franja'}
+            </div>
+
+            <div className={styles.toggles}>
             <label className={styles.toggleRow}>
               <input
                 type="checkbox"
@@ -678,6 +757,7 @@ export default function MasterSystemConfig() {
               </div>
             </label>
           </div>
+          </>
         )}
       </section>
 
