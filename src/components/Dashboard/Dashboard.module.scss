@@ -180,6 +180,7 @@
 
 .aiPanel {
   background: #FFFBF2;
+  border: 1px solid #FDE68A;
   border-radius: 12px;
   padding: 1.15rem 1.35rem;
 }
@@ -244,6 +245,7 @@
 
 .kpiCard {
   background: var(--bg-surface);
+  border: 1px solid #E5E7EB;
   border-radius: 12px;
   padding: 1.2rem 1.3rem;
   display: flex;
@@ -296,6 +298,7 @@
 
 .surface {
   background: var(--bg-surface);
+  border: 1px solid #E5E7EB;
   border-radius: 12px;
   padding: 1.3rem 1.4rem;
   display: flex;

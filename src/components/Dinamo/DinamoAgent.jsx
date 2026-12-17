@@ -39,7 +39,10 @@ function cleanTextForSpeech(text) {
     .replace(/^[\s*•-]+\s*/gm, '')
     .replace(/[*_#~>]/g, '')
     .replace(/([\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF])/g, '')
+    .replace(/\s*[·|—–]\s*/g, ', ')
     .replace(/\n+/g, '. ')
+    .replace(/\.\s*,/g, ',')
+    .replace(/\.{2,}/g, '.')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -94,12 +97,17 @@ export default function DinamoAgent({ onClose }) {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(textToSpeak);
     const voices = window.speechSynthesis.getVoices();
-    const selectedVoice = voices.find((v) => v.lang.startsWith('es'));
+    const latamPriority = ['es-ve', 'es-co', 'es-mx', 'es-419', 'es-us'];
+    const selectedVoice =
+      latamPriority
+        .map((pref) => voices.find((v) => String(v.lang || '').toLowerCase().startsWith(pref)))
+        .find(Boolean) ||
+      voices.find((v) => String(v.lang || '').toLowerCase().startsWith('es'));
     if (selectedVoice) {
       utterance.voice = selectedVoice;
       utterance.lang = selectedVoice.lang;
     } else {
-      utterance.lang = 'es-ES';
+      utterance.lang = 'es-419';
     }
     utterance.rate = 1.05;
     utterance.onstart = () => setIsSpeaking(true);
@@ -165,7 +173,7 @@ export default function DinamoAgent({ onClose }) {
     if (!cleanText) return;
 
     setIsSpeaking(true);
-    const chunks = chunkText(cleanText, 350);
+    const chunks = chunkText(cleanText, 650);
     let fallbackText = '';
 
     for (let i = 0; i < chunks.length; i++) {
