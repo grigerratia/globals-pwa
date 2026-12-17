@@ -191,13 +191,16 @@ export default function DinamoAgent({ onClose }) {
     }
   }
 
-  const handleProcessCommand = async (text) => {
+  const handleProcessCommand = async (text, audioMeta = null) => {
     setProcessing(true);
     setAiResponse('');
     setWidgetDias('');
     setWidgetMotivo('');
     try {
-      const responseText = await sendDinamoMessage(text);
+      const responseText = await sendDinamoMessage(text, {
+        voiceTranscript: audioMeta ? text : null,
+        audioMeta
+      });
       setAiResponse(responseText);
       speak(responseText);
     } catch (err) {
@@ -209,9 +212,19 @@ export default function DinamoAgent({ onClose }) {
     setProcessing(false);
   };
 
-  const { isListening, transcript, error, startListening, stopListening, setTranscript } = useVoiceRecognition((finalText) => {
-    handleProcessCommand(finalText);
+  const {
+    isListening,
+    transcript,
+    error,
+    elapsedSeconds,
+    startListening,
+    stopListening,
+    setTranscript
+  } = useVoiceRecognition((finalText, audioMeta) => {
+    handleProcessCommand(finalText, audioMeta);
   });
+
+  const formattedElapsed = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(elapsedSeconds % 60).padStart(2, '0')}`;
 
   useEffect(() => {
     startListening();
@@ -277,7 +290,7 @@ export default function DinamoAgent({ onClose }) {
             <Sparkles size={28} color="#fff" />
           </div>
           <h3>Dinamo IA</h3>
-          <p>{isListening ? 'Escuchando...' : processing ? 'Procesando comando...' : 'Asistente en espera'}</p>
+          <p>{isListening ? `Escuchando... ${formattedElapsed}` : processing ? 'Procesando comando...' : 'Asistente en espera'}</p>
         </div>
 
         <div className={styles.chatArea}>

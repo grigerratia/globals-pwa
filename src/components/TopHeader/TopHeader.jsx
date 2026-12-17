@@ -26,7 +26,8 @@ import {
   canAccessCotizador,
   canAccessLeads,
   canAccessWhatsAppAdmin,
-  canAccessTrabajos
+  canAccessTrabajos,
+  canAccessLevantamientos
 } from '../../config/roles';
 import logo from '../../assets/logo.png';
 import styles from './TopHeader.module.scss';
@@ -76,6 +77,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   const showLeads = canAccessLeads(rol);
   const showWhatsApp = canAccessWhatsAppAdmin(rol);
   const showTrabajos = canAccessTrabajos(rol);
+  const showLevantamientos = canAccessLevantamientos(rol);
   const isActiveUser = rol !== ROLES.PENDIENTE;
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
     showTrabajos && { key: 'trabajos', path: '/trabajos', label: 'Trabajos', icon: Briefcase },
     showLeads && { key: 'leads', path: '/leads', label: 'Leads', icon: Inbox },
     isActiveUser && { key: 'pendientes', path: '/pendientes', label: 'Pendientes', icon: ListChecks },
-    isActiveUser && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
+    showLevantamientos && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
     showDashboard && { key: 'dashboard', path: '/dashboard', label: 'Métricas', icon: BarChart2 },
     showCotizador && { key: 'cotizador', path: '/cotizador', label: 'Cotizador', icon: Calculator },
     showAdmin && { key: 'admin', path: '/admin', label: 'Equipo', icon: Shield }

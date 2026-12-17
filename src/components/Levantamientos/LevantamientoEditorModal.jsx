@@ -29,7 +29,8 @@ import {
 import { SignedAttachment } from '../Propuestas/SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
-import { isSuperAdmin, canAccessTrabajos } from '../../config/roles';
+import { ROLES, isSuperAdmin, canAccessTrabajos, canCreateLevantamientos } from '../../config/roles';
+import { dateInputToIso, isoToDateInput } from '../../services/pendientesService';
 import styles from './LevantamientosHub.module.scss';
 
 export default function LevantamientoEditorModal({
@@ -48,9 +49,11 @@ export default function LevantamientoEditorModal({
 }) {
   const navigate = useNavigate();
   const isAdmin = isAdminProp !== undefined ? isAdminProp : isSuperAdmin(profile?.rol);
-  const canConvertEffective = Boolean(canConvert && isAdmin);
-  const canConvertToJob = Boolean(canConvertEffective && canAccessTrabajos(profile?.rol));
+  const canCreateEffective = canCreateLevantamientos(profile?.rol);
+  const canConvertEffective = Boolean(canConvert && (isAdmin || profile?.rol === ROLES.LIDER_CREATIVO));
+  const canConvertToJob = Boolean(canConvertEffective && isAdmin && canAccessTrabajos(profile?.rol));
   const canDeleteEffective = Boolean(canDelete && isAdmin);
+  const canEditDeadline = isAdmin || !initialLev || initialLev.creado_por === session?.user?.id;
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
 
   const [clienteEmpresa, setClienteEmpresa] = useState(
@@ -72,6 +75,7 @@ export default function LevantamientoEditorModal({
   const [responsableId, setResponsableId] = useState(
     initialLev?.responsable_id || session?.user?.id || ''
   );
+  const [fechaLimite, setFechaLimite] = useState(isoToDateInput(initialLev?.fecha_limite));
 
   const [savedFotos, setSavedFotos] = useState(Array.isArray(initialLev?.fotos) ? initialLev.fotos : []);
   const [removedFotos, setRemovedFotos] = useState([]);
@@ -130,6 +134,7 @@ export default function LevantamientoEditorModal({
       notas: notas.trim() || null,
       responsable_id: responsableId || null,
       responsable_nombre: respName || null,
+      fecha_limite: fechaLimite ? dateInputToIso(fechaLimite) : null,
       fotos: savedFotos,
       ...(linkedProyecto?.id
         ? { proyecto_id: String(linkedProyecto.id), estado: 'en_proyecto' }
@@ -139,8 +144,8 @@ export default function LevantamientoEditorModal({
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
-    if (!initialLev && !isAdmin) {
-      setError('Solo los administradores pueden crear nuevos levantamientos.');
+    if (!initialLev && !canCreateEffective) {
+      setError('Tu rol no tiene permiso para crear nuevos levantamientos.');
       return null;
     }
     if (!clienteEmpresa.trim()) {
@@ -241,6 +246,7 @@ export default function LevantamientoEditorModal({
       ['Medidas:', medidas || '—'],
       ['Materiales sugeridos:', materialesSugeridos || '—'],
       ['Responsable:', empleados.find((e) => e.id === responsableId)?.nombre || initialLev?.responsable_nombre || '—'],
+      ...(fechaLimite ? [['Fecha límite:', formatDateTimeVE(dateInputToIso(fechaLimite))]] : []),
       ['Fecha:', formatDateTimeVE(initialLev?.created_at || new Date().toISOString())]
     ];
 
@@ -505,6 +511,16 @@ export default function LevantamientoEditorModal({
             </div>
 
             <div className={styles.field}>
+              <label>Fecha límite</label>
+              <input
+                type="date"
+                value={fechaLimite}
+                onChange={(e) => setFechaLimite(e.target.value)}
+                disabled={!canEditDeadline}
+              />
+            </div>
+
+            <div className={styles.field}>
               <label>Materiales sugeridos</label>
               <input
                 type="text"
@@ -588,7 +604,7 @@ export default function LevantamientoEditorModal({
 
           {canConvertEffective && !linkedProyecto && isOnline && !isOfflineItem && (
             <div className={styles.convertCard}>
-              <h4>Usar esta hoja en Diseños o Trabajos</h4>
+              <h4>{canConvertToJob ? 'Usar esta hoja en Diseños o Trabajos' : 'Enviar esta hoja a Diseño'}</h4>
 
               {initialLev?.propuesta_id ? (
                 <div className={styles.convertRow}>

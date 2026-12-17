@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ROLES, getDefaultRoute } from '../../config/roles';
 import styles from './ProtectedRoute.module.scss';
 
-export default function ProtectedRoute({ allowedRoles, children }) {
+export default function ProtectedRoute({ allowedRoles, deniedRoles, children }) {
   const { session, profile, loading, isActive, refreshProfile, signOut } = useAuth();
 
   if (loading) {
@@ -46,6 +46,15 @@ export default function ProtectedRoute({ allowedRoles, children }) {
     allowedRoles.length > 0 &&
     profile.rol !== ROLES.MASTER &&
     !allowedRoles.includes(profile.rol)
+  ) {
+    return <Navigate to={getDefaultRoute(profile.rol)} replace />;
+  }
+
+  if (
+    deniedRoles &&
+    deniedRoles.length > 0 &&
+    profile.rol !== ROLES.MASTER &&
+    deniedRoles.includes(profile.rol)
   ) {
     return <Navigate to={getDefaultRoute(profile.rol)} replace />;
   }

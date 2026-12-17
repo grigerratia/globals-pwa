@@ -7,12 +7,14 @@ import {
   MapPin,
   Camera,
   User,
+  Calendar,
   CloudUpload,
   WifiOff
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin, canAccessTrabajos } from '../../config/roles';
+import { ROLES, isSuperAdmin, canAccessTrabajos, canCreateLevantamientos } from '../../config/roles';
+import { formatTaskDeadline } from '../../services/pendientesService';
 import { isUserRelatedToLevantamiento } from '../../utils/visibility';
 import TopHeader from '../TopHeader/TopHeader';
 import LevantamientoEditorModal from './LevantamientoEditorModal';
@@ -58,8 +60,8 @@ export default function LevantamientosHub() {
   const userId = session?.user?.id;
   const isAdmin = isSuperAdmin(rol);
   const showTrabajos = canAccessTrabajos(rol);
-  const canCreate = isAdmin;
-  const canConvert = isAdmin;
+  const canCreate = canCreateLevantamientos(rol);
+  const canConvert = isAdmin || rol === ROLES.LIDER_CREATIVO;
   const canDeleteAdmin = isAdmin;
 
   const [onlineItems, setOnlineItems] = useState(() =>
@@ -237,7 +239,7 @@ export default function LevantamientosHub() {
                 ...(counts.offline > 0 ? [{ key: 'offline', label: 'Por subir', count: counts.offline }] : []),
                 { key: 'pendiente', label: 'Disponibles', count: counts.pendiente },
                 { key: 'en_propuesta', label: 'En diseño', count: counts.en_propuesta },
-                { key: 'en_proyecto', label: 'En trabajo', count: counts.en_proyecto }
+                ...(showTrabajos ? [{ key: 'en_proyecto', label: 'En trabajo', count: counts.en_proyecto }] : [])
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -333,6 +335,20 @@ export default function LevantamientosHub() {
                         <Camera size={12} /> {fotosCount} foto{fotosCount > 1 ? 's' : ''}
                       </span>
                     )}
+                    {lev.fecha_limite && (() => {
+                      const isDone = !needsFieldData && lev.estado !== 'pendiente';
+                      const limMs = new Date(lev.fecha_limite).getTime();
+                      const isOverdue = !isDone && !isNaN(limMs) && limMs < Date.now();
+                      const limLabel = formatTaskDeadline(lev.fecha_limite, isDone);
+                      return limLabel ? (
+                        <span
+                          className={styles.chip}
+                          style={isOverdue ? { color: '#D64545', fontWeight: 600 } : undefined}
+                        >
+                          <Calendar size={12} /> Límite: {limLabel}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
 
                   <div className={styles.cardFoot}>

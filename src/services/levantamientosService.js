@@ -170,13 +170,36 @@ export async function saveLevantamiento({ session, existingId = null, payload, n
   const userId = session?.user?.id || null;
   let record;
 
+  const isMissingFechaLimiteCol = (err) =>
+    Boolean(err) &&
+    (err.code === '42703' || err.code === 'PGRST204' || /fecha_limite/i.test(err.message || ''));
+
+  const stripFechaLimiteFallback = (obj) => {
+    const copy = { ...obj };
+    const fl = copy.fecha_limite;
+    delete copy.fecha_limite;
+    if (fl) {
+      const label = new Date(fl).toLocaleDateString('es-VE', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'America/Caracas'
+      });
+      const existingNotas = String(copy.notas || '').trim();
+      if (!existingNotas.includes(label)) {
+        copy.notas = [existingNotas, `Fecha límite: ${label}`].filter(Boolean).join('\n');
+      }
+    }
+    return copy;
+  };
+
   if (existingId) {
     // Registrar auditoría antes del update para que listeners.js identifique al actor sin condición de carrera
     await logAudit(session, 'Actualizó Hoja de Levantamiento', {
       levantamiento_id: existingId,
       cliente: payload.cliente_empresa
     });
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('levantamientos')
       .update({
         ...payload,
@@ -186,20 +209,42 @@ export async function saveLevantamiento({ session, existingId = null, payload, n
       .select('*')
       .single();
 
+    if (isMissingFechaLimiteCol(error)) {
+      const fallback = stripFechaLimiteFallback(payload);
+      const retry = await supabase
+        .from('levantamientos')
+        .update({ ...fallback, updated_at: new Date().toISOString() })
+        .eq('id', existingId)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw error;
     record = data;
   } else {
-    const { data, error } = await supabase
+    const insertBody = {
+      ...payload,
+      creado_por: userId,
+      fotos: Array.isArray(payload.fotos) ? payload.fotos : []
+    };
+    let { data, error } = await supabase
       .from('levantamientos')
-      .insert([
-        {
-          ...payload,
-          creado_por: userId,
-          fotos: Array.isArray(payload.fotos) ? payload.fotos : []
-        }
-      ])
+      .insert([insertBody])
       .select('*')
       .single();
+
+    if (isMissingFechaLimiteCol(error)) {
+      const fallback = stripFechaLimiteFallback(insertBody);
+      const retry = await supabase
+        .from('levantamientos')
+        .insert([fallback])
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) throw error;
     record = data;

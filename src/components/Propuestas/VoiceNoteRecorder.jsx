@@ -95,8 +95,8 @@ export default function VoiceNoteRecorder({
       let recorder;
       try {
         const recOptions = mimeType
-          ? { mimeType, audioBitsPerSecond: 24000 }
-          : { audioBitsPerSecond: 24000 };
+          ? { mimeType, audioBitsPerSecond: 16000 }
+          : { audioBitsPerSecond: 16000 };
         recorder = new MediaRecorder(stream, recOptions);
       } catch {
         recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);

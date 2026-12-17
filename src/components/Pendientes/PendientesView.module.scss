@@ -505,6 +505,26 @@
   }
 }
 
+.audioRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.audioPlayer {
+  width: 100%;
+  max-width: 340px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.editAudioItem {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .thumbRow {
   display: flex;
   align-items: center;

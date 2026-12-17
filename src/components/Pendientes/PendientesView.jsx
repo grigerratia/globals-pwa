@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin, canUseDinamo, isDesignerRole } from '../../config/roles';
+import { ROLES, isSuperAdmin, canUseDinamo, isDesignerRole } from '../../config/roles';
 import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
 import { sendDinamoMessage } from '../../services/ai/dinamoService';
 import TopHeader from '../TopHeader/TopHeader';
@@ -38,11 +38,14 @@ import {
 } from '../../services/pendientesService';
 import styles from './PendientesView.module.scss';
 
+const isAudioAttachment = (item) =>
+  item?.kind === 'audio' || String(item?.mime || '').startsWith('audio/');
+
 export default function PendientesView() {
   const { session, profile } = useAuth();
   const userId = session?.user?.id;
   const canAssignResponsable = isSuperAdmin(profile?.rol);
-  const canConvertLev = isSuperAdmin(profile?.rol);
+  const canConvertLev = isSuperAdmin(profile?.rol) || profile?.rol === ROLES.LIDER_CREATIVO;
   const showVoiceDinamo = canUseDinamo(profile?.rol);
 
   const [tasks, setTasks] = useState([]);
@@ -262,14 +265,15 @@ export default function PendientesView() {
     }
   };
 
-  const handleVoiceTranscript = useCallback(async (spokenText) => {
+  const handleVoiceTranscript = useCallback(async (spokenText, audioMeta = null) => {
     const clean = String(spokenText || '').trim();
     if (!clean) return;
     setVoiceProcessing(true);
     setVoiceFeedback({ heard: clean, reply: 'Dinamo procesando...', isError: false });
     try {
       const reply = await sendDinamoMessage(
-        `[Contexto: el usuario está en la vista Pendientes dictando una orden sobre pendientes] ${clean}`
+        `[Contexto: el usuario está en la vista Pendientes dictando una orden sobre pendientes] ${clean}`,
+        { voiceTranscript: clean, audioMeta }
       );
       setVoiceFeedback({ heard: clean, reply, isError: false });
       await loadTasks();
@@ -288,9 +292,12 @@ export default function PendientesView() {
     isListening: voiceListening,
     transcript: voiceStatusText,
     error: voiceError,
+    elapsedSeconds: voiceElapsed,
     startListening: startVoice,
     stopListening: stopVoice
   } = useVoiceRecognition(handleVoiceTranscript);
+
+  const formattedVoiceElapsed = `${String(Math.floor(voiceElapsed / 60)).padStart(2, '0')}:${String(voiceElapsed % 60).padStart(2, '0')}`;
 
   const handleToggle = async (task) => {
     setConfirmToggleId(null);
@@ -610,7 +617,7 @@ export default function PendientesView() {
               {voiceListening ? (
                 <div className={styles.voiceBannerRow}>
                   <span className={styles.voiceRecDot} />
-                  <span>Escuchando... dicta la tarea (ej. &ldquo;Kristian, revisar valla el lunes&rdquo;) y toca detener.</span>
+                  <span>Escuchando ({formattedVoiceElapsed})... dicta la tarea y toca detener al terminar.</span>
                   <button type="button" className={styles.voiceCancelBtn} onClick={() => stopVoice(true)}>
                     Cancelar
                   </button>
@@ -739,7 +746,9 @@ export default function PendientesView() {
               const isEditing = editingId === task.id;
               const isConfirmingDel = confirmDeleteId === task.id;
               const isConfirmingToggle = confirmToggleId === task.id;
-              const images = Array.isArray(task.imagenes) ? task.imagenes : [];
+              const rawMedia = Array.isArray(task.imagenes) ? task.imagenes : [];
+              const images = rawMedia.filter((m) => !isAudioAttachment(m));
+              const audios = rawMedia.filter((m) => isAudioAttachment(m));
               const showAssignee =
                 Boolean(task.responsable_nombre) &&
                 (task.responsable_id !== userId || filter === 'delegados');
@@ -809,36 +818,67 @@ export default function PendientesView() {
                         </label>
                       </div>
 
-                      {(editImages.length > 0 || editNewImages.length > 0) && (
-                        <div className={styles.previewStrip}>
-                          {editImages.map((img) => (
-                            <div key={img.url || img.path} className={styles.previewItem}>
-                              <img src={getCloudinaryThumbUrl(img.url || img.path, 160)} alt={img.nombre || 'Imagen'} />
-                              <button
-                                type="button"
-                                className={styles.previewRemove}
-                                onClick={() => removeEditExistingImage(img)}
-                                aria-label="Eliminar imagen"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          ))}
-                          {editNewImages.map((img, idx) => (
-                            <div key={img.previewUrl} className={styles.previewItem}>
-                              <img src={img.previewUrl} alt="Nueva imagen" />
-                              <button
-                                type="button"
-                                className={styles.previewRemove}
-                                onClick={() => removeEditQueuedImage(idx)}
-                                aria-label="Quitar imagen"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {(editImages.length > 0 || editNewImages.length > 0) && (() => {
+                        const editPhotos = editImages.filter((m) => !isAudioAttachment(m));
+                        const editAudios = editImages.filter((m) => isAudioAttachment(m));
+                        return (
+                          <>
+                            {editAudios.length > 0 && (
+                              <div className={styles.audioRow}>
+                                {editAudios.map((aud, idx) => (
+                                  <div key={aud.url || aud.path || idx} className={styles.editAudioItem}>
+                                    <audio
+                                      controls
+                                      preload="metadata"
+                                      src={aud.url || aud.path}
+                                      className={styles.audioPlayer}
+                                    />
+                                    <button
+                                      type="button"
+                                      className={styles.iconBtn}
+                                      onClick={() => removeEditExistingImage(aud)}
+                                      aria-label="Eliminar audio"
+                                      title="Eliminar audio"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {(editPhotos.length > 0 || editNewImages.length > 0) && (
+                              <div className={styles.previewStrip}>
+                                {editPhotos.map((img) => (
+                                  <div key={img.url || img.path} className={styles.previewItem}>
+                                    <img src={getCloudinaryThumbUrl(img.url || img.path, 160)} alt={img.nombre || 'Imagen'} />
+                                    <button
+                                      type="button"
+                                      className={styles.previewRemove}
+                                      onClick={() => removeEditExistingImage(img)}
+                                      aria-label="Eliminar imagen"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                                {editNewImages.map((img, idx) => (
+                                  <div key={img.previewUrl} className={styles.previewItem}>
+                                    <img src={img.previewUrl} alt="Nueva imagen" />
+                                    <button
+                                      type="button"
+                                      className={styles.previewRemove}
+                                      onClick={() => removeEditQueuedImage(idx)}
+                                      aria-label="Quitar imagen"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       <div className={styles.editFoot}>
                         <div className={styles.editLeftControls}>
@@ -950,6 +990,20 @@ export default function PendientesView() {
                             <span>{task.levantamiento_label || 'Ver levantamiento'}</span>
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {audios.length > 0 && (
+                      <div className={styles.audioRow} onClick={(e) => e.stopPropagation()}>
+                        {audios.map((aud, idx) => (
+                          <audio
+                            key={aud.url || aud.path || idx}
+                            controls
+                            preload="metadata"
+                            src={aud.url || aud.path}
+                            className={styles.audioPlayer}
+                          />
+                        ))}
                       </div>
                     )}
 

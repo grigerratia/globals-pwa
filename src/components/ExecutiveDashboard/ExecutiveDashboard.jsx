@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, canAccessPropuestas, canAccessLeads, canAccessTrabajos } from '../../config/roles';
+import {
+  ROLES,
+  canAccessPropuestas,
+  canAccessLeads,
+  canAccessTrabajos,
+  canAccessLevantamientos
+} from '../../config/roles';
 import {
   canSeeAllData,
   isUserAssignedToProject
@@ -81,8 +87,8 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
   const seesAll = canSeeAllData(rol);
   const showTrabajosCard = canAccessTrabajos(rol);
   const showDisenoCard = canAccessPropuestas(rol);
-  const showLeadsInsteadOfLev =
-    canAccessLeads(rol) && [ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
+  const showLeadsCard = canAccessLeads(rol);
+  const showLevantamientoCard = canAccessLevantamientos(rol);
   const showEquipoCard = rol === ROLES.ADMIN_RRHH;
 
   const fetchLogs = useCallback(async () => {
@@ -131,11 +137,11 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       };
 
       const [levRes, offlineLevs, leadsRes, equipoRes, propRes, pendRes, proyRes] = await Promise.all([
-        !showLeadsInsteadOfLev ? levQuery() : Promise.resolve({ data: [], error: null }),
-        !showLeadsInsteadOfLev
+        showLevantamientoCard ? levQuery() : Promise.resolve({ data: [], error: null }),
+        showLevantamientoCard
           ? listOfflineLevantamientos().catch(() => [])
           : Promise.resolve([]),
-        showLeadsInsteadOfLev
+        showLeadsCard
           ? supabase
               .from('leads')
               .select('id, estado')
@@ -156,7 +162,9 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
               .or(`user_id.eq.${userId},responsable_id.eq.${userId}`)
               .eq('completado', false)
           : Promise.resolve({ data: [], error: null }),
-        supabase.from('proyectos').select('id, estado, encargados')
+        showTrabajosCard
+          ? supabase.from('proyectos').select('id, estado, encargados')
+          : Promise.resolve({ data: [], error: null })
       ]);
 
       const activeJobs = (proyRes.data || []).filter(
@@ -181,7 +189,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
     } catch (err) {
       console.warn('Error actualizando contadores:', err);
     }
-  }, [showDisenoCard, showLeadsInsteadOfLev, showEquipoCard, userId, userEmail, rol, seesAll]);
+  }, [showDisenoCard, showLeadsCard, showLevantamientoCard, showEquipoCard, showTrabajosCard, userId, userEmail, rol, seesAll]);
 
   useEffect(() => {
     let isMounted = true;
@@ -253,23 +261,14 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
   }
 
   const cards = [
-    showLeadsInsteadOfLev
-      ? {
-          key: 'leads',
-          title: 'Leads',
-          count: counts.leads,
-          cls: styles.cardLevantamiento,
-          icon: Inbox,
-          path: '/leads'
-        }
-      : {
-          key: 'levantamiento',
-          title: 'Levantamiento',
-          count: counts.levantamientos,
-          cls: styles.cardLevantamiento,
-          icon: ClipboardList,
-          path: '/levantamientos'
-        },
+    showLeadsCard && {
+      key: 'leads',
+      title: 'Leads',
+      count: counts.leads,
+      cls: styles.cardLevantamiento,
+      icon: Inbox,
+      path: '/leads'
+    },
     showEquipoCard && {
       key: 'equipo',
       title: 'Equipo',
@@ -293,6 +292,14 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       cls: styles.cardPendientes,
       icon: ListChecks,
       path: '/pendientes'
+    },
+    showLevantamientoCard && {
+      key: 'levantamiento',
+      title: 'Levantamiento',
+      count: counts.levantamientos,
+      cls: styles.cardTrabajos,
+      icon: ClipboardList,
+      path: '/levantamientos'
     },
     showTrabajosCard && {
       key: 'trabajos',
