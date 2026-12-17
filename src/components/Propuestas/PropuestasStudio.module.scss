@@ -253,33 +253,36 @@
 }
 
 .designerCard {
-  background: var(--bg-surface);
+  background: linear-gradient(135deg, #F29718 0%, #DC830A 100%);
+  color: #FFFFFF;
   border: none;
   border-radius: 12px;
   padding: 1.35rem 1.4rem;
   display: flex;
   flex-direction: column;
   gap: 1.05rem;
+  box-shadow: var(--shadow-xs);
   cursor: pointer;
-  transition: box-shadow 0.16s ease, transform 0.16s ease;
+  transition: box-shadow 0.16s ease, transform 0.16s ease, filter 0.16s ease;
 
   &:hover {
-    box-shadow: 0 6px 18px rgba(76, 86, 100, 0.08);
+    box-shadow: var(--shadow-sm);
     transform: translateY(-2px);
+    filter: brightness(1.04);
 
     .cardArrow {
-      color: var(--ink-primary);
+      color: #FFFFFF;
       transform: translateX(2px);
     }
   }
 }
 
 .designerCardOverdue {
-  background: #FEF2F2;
+  background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%);
 }
 
 .unassignedCard {
-  background: #FFFBEB;
+  background: linear-gradient(135deg, #475569 0%, #334155 100%);
 }
 
 .designerHead {
@@ -300,7 +303,7 @@
   margin: 0;
   font-size: 1.25rem;
   font-weight: 700;
-  color: var(--ink-primary);
+  color: #FFFFFF;
   line-height: 1.2;
   letter-spacing: -0.02em;
   text-transform: uppercase;
@@ -310,11 +313,11 @@
 .designerRole {
   font-size: 0.82rem;
   font-weight: 500;
-  color: var(--ink-muted);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .cardArrow {
-  color: var(--ink-muted);
+  color: rgba(255, 255, 255, 0.78);
   flex-shrink: 0;
   margin-top: 2px;
   transition: color 0.16s ease, transform 0.16s ease;
@@ -326,7 +329,7 @@
   gap: 0.3rem;
   font-size: 0.78rem;
   font-weight: 700;
-  color: #D64545;
+  color: #FFFFFF;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -347,22 +350,22 @@
 .statValue {
   font-size: 1.45rem;
   font-weight: 700;
-  color: var(--ink-primary);
+  color: #FFFFFF;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .statFree {
-  color: #1E874B;
+  color: #FFFFFF;
 }
 
 .statWarn {
-  color: var(--gold-text);
+  color: #FEF3C7;
 }
 
 .statLabel {
   font-size: 0.76rem;
-  color: var(--ink-muted);
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .goalBlock {
@@ -381,7 +384,7 @@
 }
 
 .goalTitle {
-  color: var(--ink-muted);
+  color: rgba(255, 255, 255, 0.86);
   font-weight: 500;
 }
 
@@ -390,18 +393,18 @@
   align-items: center;
   gap: 0.25rem;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: #FFFFFF;
   font-variant-numeric: tabular-nums;
 
   &.goalMet {
-    color: #1E874B;
+    color: #DCFCE7;
   }
 }
 
 .goalTrack {
   height: 5px;
   border-radius: 999px;
-  background: rgba(76, 86, 100, 0.1);
+  background: rgba(255, 255, 255, 0.28);
   overflow: hidden;
 }
 

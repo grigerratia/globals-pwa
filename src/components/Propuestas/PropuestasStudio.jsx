@@ -315,10 +315,12 @@ export default function PropuestasStudio() {
                 <User size={13} /> Asignar
               </button>
             ) : (
-              <span>
-                <User size={13} />
-                {prop.disenador?.nombre || 'Sin asignar'}
-              </span>
+              !(showDesignerDetail && activeDesignerId !== 'sin_asignar') && (
+                <span>
+                  <User size={13} />
+                  {prop.disenador?.nombre || 'Sin asignar'}
+                </span>
+              )
             )}
             {filesCount > 0 && (
               <span>
@@ -486,33 +488,35 @@ export default function PropuestasStudio() {
                 </button>
               </nav>
 
-              <div className={styles.filterControls}>
-                <label className={styles.searchBox}>
-                  <Search size={15} />
-                  <input
-                    type="text"
-                    placeholder="Buscar..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                  />
-                </label>
+              {!showDesignerDetail && (
+                <div className={styles.filterControls}>
+                  <label className={styles.searchBox}>
+                    <Search size={15} />
+                    <input
+                      type="text"
+                      placeholder="Buscar..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                  </label>
 
-                {canFilterDesigner && (!useDesignerCardsView || topMode === 'all') && (
-                  <select
-                    className={styles.designerSelect}
-                    value={selectedDesigner}
-                    onChange={(e) => setSelectedDesigner(e.target.value)}
-                  >
-                    <option value="todos">Todos</option>
-                    <option value="sin_asignar">Sin asignar</option>
-                    {disenadores.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.nombre} ({d.activas})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
+                  {canFilterDesigner && (!useDesignerCardsView || topMode === 'all') && (
+                    <select
+                      className={styles.designerSelect}
+                      value={selectedDesigner}
+                      onChange={(e) => setSelectedDesigner(e.target.value)}
+                    >
+                      <option value="todos">Todos</option>
+                      <option value="sin_asignar">Sin asignar</option>
+                      {disenadores.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.nombre} ({d.activas})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </header>
@@ -535,11 +539,7 @@ export default function PropuestasStudio() {
             <div className={styles.designerGrid}>
               {designerDirectory.map((d) => {
                 const hasOverdue = d.atrasadas > 0;
-                const fillColor = d.goal?.cumplio
-                  ? '#1E874B'
-                  : hasOverdue
-                  ? '#D64545'
-                  : 'var(--gold-luxury)';
+                const fillColor = d.goal?.cumplio ? '#BBF7D0' : '#FFFFFF';
 
                 return (
                   <article
