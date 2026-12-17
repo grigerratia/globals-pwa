@@ -19,7 +19,7 @@ import TopHeader from '../TopHeader/TopHeader';
 import { requestFirebaseToken } from '../../firebase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { ASSIGNABLE_ROLES, ROLES, getRoleLabel, isMaster } from '../../config/roles';
+import { ASSIGNABLE_ROLES, ROLES, getRoleLabel, isMaster, canAccessTrabajos } from '../../config/roles';
 import MasterSystemConfig from './MasterSystemConfig';
 
 const CLOSED_STATES = new Set([
@@ -45,6 +45,7 @@ function normalizeWhatsAppUrl(phone) {
 export default function AdminRRHHDashboard({ session }) {
   const { profile } = useAuth();
   const showMasterSystem = isMaster(profile?.rol);
+  const showTrabajos = canAccessTrabajos(profile?.rol);
 
   const [proyectos, setProyectos] = useState([]);
   const [comprasGenerales, setComprasGenerales] = useState([]);
@@ -188,11 +189,13 @@ export default function AdminRRHHDashboard({ session }) {
   const materialsCount = useMemo(
     () =>
       comprasGenerales.length +
-      projectsWithPendingMats.reduce(
-        (acc, p) => acc + (p.materiales?.filter((m) => !m.comprado).length || 0),
-        0
-      ),
-    [comprasGenerales, projectsWithPendingMats]
+      (showTrabajos
+        ? projectsWithPendingMats.reduce(
+            (acc, p) => acc + (p.materiales?.filter((m) => !m.comprado).length || 0),
+            0
+          )
+        : 0),
+    [comprasGenerales, projectsWithPendingMats, showTrabajos]
   );
 
   const proyectosPorAprobar = useMemo(
@@ -547,7 +550,7 @@ export default function AdminRRHHDashboard({ session }) {
               className={`${styles.tab} ${activeTab === 'compras' ? styles.activeTab : ''}`}
               onClick={() => setActiveTab('compras')}
             >
-              <span>Compras y Cobros</span>
+              <span>{showTrabajos ? 'Compras y Cobros' : 'Compras'}</span>
               {materialsCount > 0 && <span className={styles.tabCount}>{materialsCount}</span>}
             </button>
 
@@ -616,19 +619,21 @@ export default function AdminRRHHDashboard({ session }) {
                   onChange={(e) => setNewCompraNombre(e.target.value)}
                   disabled={addingCompra}
                 />
-                <select
-                  value={newCompraProyectoId}
-                  onChange={(e) => setNewCompraProyectoId(e.target.value)}
-                  disabled={addingCompra}
-                  aria-label="Destino de compra"
-                >
-                  <option value="">Global&apos;s (general)</option>
-                  {activeProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.titulo}
-                    </option>
-                  ))}
-                </select>
+                {showTrabajos && (
+                  <select
+                    value={newCompraProyectoId}
+                    onChange={(e) => setNewCompraProyectoId(e.target.value)}
+                    disabled={addingCompra}
+                    aria-label="Destino de compra"
+                  >
+                    <option value="">Global&apos;s (general)</option>
+                    {activeProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.titulo}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <button type="submit" disabled={addingCompra || !newCompraNombre.trim()}>
                   <Plus size={15} />
                   <span>Agregar</span>
@@ -671,7 +676,8 @@ export default function AdminRRHHDashboard({ session }) {
                     </div>
                   )}
 
-                  {projectsWithPendingMats.map((p) => (
+                  {showTrabajos &&
+                    projectsWithPendingMats.map((p) => (
                     <div key={p.id} className={styles.itemGroup}>
                       <div className={styles.groupHead}>
                         <h3>{p.titulo}</h3>
@@ -733,10 +739,11 @@ export default function AdminRRHHDashboard({ session }) {
               )}
             </section>
 
-            <section className={styles.surface}>
-              <div className={styles.surfaceHead}>
-                <h2>PRESUPUESTOS Y COBROS</h2>
-              </div>
+            {showTrabajos && (
+              <section className={styles.surface}>
+                <div className={styles.surfaceHead}>
+                  <h2>PRESUPUESTOS Y COBROS</h2>
+                </div>
 
               <div className={styles.subTabs}>
                 <button
@@ -815,6 +822,7 @@ export default function AdminRRHHDashboard({ session }) {
                 </div>
               )}
             </section>
+            )}
           </div>
         )}
 

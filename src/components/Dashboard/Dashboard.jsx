@@ -14,7 +14,7 @@ import ReactMarkdown from 'react-markdown';
 import { supabase } from '../../supabase';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { isMaster as isMasterRole } from '../../config/roles';
+import { isMaster as isMasterRole, canAccessTrabajos } from '../../config/roles';
 import TopHeader from '../TopHeader/TopHeader';
 import DesignerGoalsCard from './DesignerGoalsCard';
 import styles from './Dashboard.module.scss';
@@ -130,6 +130,7 @@ export default function Dashboard() {
   const [isLoadingAi, setIsLoadingAi] = useState(false);
 
   const isMasterUser = isMasterRole(profile?.rol);
+  const showTrabajos = canAccessTrabajos(profile?.rol);
 
   useEffect(() => {
     let mounted = true;
@@ -239,14 +240,21 @@ export default function Dashboard() {
     const tasaCobranza = pct(pagadosP.length, cobrablesP.length);
 
     // --- 4. EMBUDO DEL PERÍODO (coherente en el mismo rango de tiempo) ---
-    const embudo = [
-      { label: 'Leads recibidos', count: leadsP.length, color: '#0EA5E9' },
-      { label: 'Levantamientos', count: levP.length, color: '#6366F1' },
-      { label: 'Diseños solicitados', count: propP.length, color: '#F29718' },
-      { label: 'Trabajos creados', count: proyP.length, color: '#D97706' },
-      { label: 'Culminados', count: proyCulminadosP.length, color: '#1E874B' },
-      { label: 'Pagados completos', count: pagadosP.length, color: '#0F766E' }
-    ];
+    const embudo = showTrabajos
+      ? [
+          { label: 'Leads recibidos', count: leadsP.length, color: '#0EA5E9' },
+          { label: 'Levantamientos', count: levP.length, color: '#6366F1' },
+          { label: 'Diseños solicitados', count: propP.length, color: '#F29718' },
+          { label: 'Trabajos creados', count: proyP.length, color: '#D97706' },
+          { label: 'Culminados', count: proyCulminadosP.length, color: '#1E874B' },
+          { label: 'Pagados completos', count: pagadosP.length, color: '#0F766E' }
+        ]
+      : [
+          { label: 'Leads recibidos', count: leadsP.length, color: '#0EA5E9' },
+          { label: 'Levantamientos', count: levP.length, color: '#6366F1' },
+          { label: 'Diseños solicitados', count: propP.length, color: '#F29718' },
+          { label: 'Diseños aprobados', count: propAprobadasP.length, color: '#1E874B' }
+        ];
     const maxEmbudo = Math.max(1, ...embudo.map((e) => e.count));
 
     // --- 5. FRICCIÓN OPERATIVA ACTUAL (estado en vivo hoy, dónde se frena el negocio) ---
@@ -297,44 +305,66 @@ export default function Dashboard() {
       (l) => l.estado !== 'archivado' && !l.proyecto_id && (l.estado === 'pendiente' || !l.estado)
     ).length;
 
-    const friccion = [
-      {
-        label: 'Trabajos con entrega vencida',
-        count: entregasVencidasHoy.length,
-        detail: `de ${activosHoy.length} en curso`,
-        tone: 'danger'
-      },
-      {
-        label: 'Culminados o instalados por cobrar',
-        count: terminadosSinCobroHoy.length,
-        detail: 'sin pago completo',
-        tone: 'warn'
-      },
-      {
-        label: 'Trabajos frenados (+4 días sin avance)',
-        count: sinMovimientoHoy.length,
-        detail: 'revisar bloqueo',
-        tone: 'warn'
-      },
-      {
-        label: 'Trabajos esperando compra de materiales',
-        count: trabajosSinMaterialesHoy.length,
-        detail: `${materialesPendCount} ítems · ${comprasGlobalsPend} Global's`,
-        tone: 'warn'
-      },
-      {
-        label: 'Diseños vencidos o con cambios',
-        count: propVencidasHoy.length + propCambiosHoy.length,
-        detail: `${propVencidasHoy.length} vencidos · ${propCambiosHoy.length} en cambios`,
-        tone: propVencidasHoy.length > 0 ? 'danger' : 'warn'
-      },
-      {
-        label: 'Leads sin contactar (+24h)',
-        count: leadsSinContactar24h.length,
-        detail: `${leadsSinContactarTotal} sin contactar en total`,
-        tone: 'danger'
-      }
-    ].filter((item) => item.count > 0);
+    const friccion = (showTrabajos
+      ? [
+          {
+            label: 'Trabajos con entrega vencida',
+            count: entregasVencidasHoy.length,
+            detail: `de ${activosHoy.length} en curso`,
+            tone: 'danger'
+          },
+          {
+            label: 'Culminados o instalados por cobrar',
+            count: terminadosSinCobroHoy.length,
+            detail: 'sin pago completo',
+            tone: 'warn'
+          },
+          {
+            label: 'Trabajos frenados (+4 días sin avance)',
+            count: sinMovimientoHoy.length,
+            detail: 'revisar bloqueo',
+            tone: 'warn'
+          },
+          {
+            label: 'Trabajos esperando compra de materiales',
+            count: trabajosSinMaterialesHoy.length,
+            detail: `${materialesPendCount} ítems · ${comprasGlobalsPend} Global's`,
+            tone: 'warn'
+          },
+          {
+            label: 'Diseños vencidos o con cambios',
+            count: propVencidasHoy.length + propCambiosHoy.length,
+            detail: `${propVencidasHoy.length} vencidos · ${propCambiosHoy.length} en cambios`,
+            tone: propVencidasHoy.length > 0 ? 'danger' : 'warn'
+          },
+          {
+            label: 'Leads sin contactar (+24h)',
+            count: leadsSinContactar24h.length,
+            detail: `${leadsSinContactarTotal} sin contactar en total`,
+            tone: 'danger'
+          }
+        ]
+      : [
+          {
+            label: 'Diseños vencidos o con cambios',
+            count: propVencidasHoy.length + propCambiosHoy.length,
+            detail: `${propVencidasHoy.length} vencidos · ${propCambiosHoy.length} en cambios`,
+            tone: propVencidasHoy.length > 0 ? 'danger' : 'warn'
+          },
+          {
+            label: 'Leads sin contactar (+24h)',
+            count: leadsSinContactar24h.length,
+            detail: `${leadsSinContactarTotal} sin contactar en total`,
+            tone: 'danger'
+          },
+          {
+            label: "Compras pendientes Global's",
+            count: comprasGlobalsPend,
+            detail: 'en lista de compras',
+            tone: 'warn'
+          }
+        ]
+    ).filter((item) => item.count > 0);
 
     // --- 6. RENDIMIENTO POR DISEÑADOR (PERÍODO + CARGA ACTUAL) ---
     const disenadores = profiles
@@ -398,19 +428,40 @@ export default function Dashboard() {
         return dt.getMonth() === m && dt.getFullYear() === y;
       }).length;
 
+      const disenosMes = propuestas.filter((p) => {
+        const ms = parseMs(p.created_at);
+        if (ms === null) return false;
+        const dt = new Date(ms);
+        return dt.getMonth() === m && dt.getFullYear() === y;
+      }).length;
+
+      const disenosAprobMes = propuestas.filter((p) => {
+        if (!['aprobado_interno', 'presentado_cliente', 'convertido_proyecto'].includes(p.estado)) return false;
+        const ms = parseMs(p.updated_at || p.created_at);
+        if (ms === null) return false;
+        const dt = new Date(ms);
+        return dt.getMonth() === m && dt.getFullYear() === y;
+      }).length;
+
       trendData.push({
         mes: d.toLocaleString('es-ES', { month: 'short' }),
         Leads: leadsMes,
         Trabajos: creadosMes,
-        Culminados: cerradosMes
+        Culminados: cerradosMes,
+        Diseños: disenosMes,
+        Aprobados: disenosAprobMes
       });
     }
 
     const avgMensualLeads = Math.round(trendData.reduce((s, r) => s + r.Leads, 0) / trendData.length);
     const avgMensualTrabajos = Math.round(trendData.reduce((s, r) => s + r.Trabajos, 0) / trendData.length);
     const avgMensualCulminados = Math.round(trendData.reduce((s, r) => s + r.Culminados, 0) / trendData.length);
+    const avgMensualDisenos = Math.round(trendData.reduce((s, r) => s + r.Diseños, 0) / trendData.length);
 
     return {
+      levCount: levP.length,
+      propActivasHoyCount: propActivasHoy.length,
+      avgMensualDisenos,
       leadsCount: leadsP.length,
       leadsWhatsappCount: leadsWhatsappP.length,
       leadsManualesCount: leadsManualesP.length,
@@ -455,7 +506,7 @@ export default function Dashboard() {
       avgMensualTrabajos,
       avgMensualCulminados
     };
-  }, [proyectos, propuestas, leads, levantamientos, comprasGenerales, profiles, period, nowMs]);
+  }, [proyectos, propuestas, leads, levantamientos, comprasGenerales, profiles, period, nowMs, showTrabajos]);
 
   const periodLabel = PERIOD_OPTIONS.find((p) => p.id === period)?.label || 'Últimos 30 días';
   const currentReport = reportsByPeriod[period] || null;
@@ -480,7 +531,8 @@ export default function Dashboard() {
       .map((f) => `- ${f.label}: ${f.count} (${f.detail})`)
       .join('\n');
 
-    const summaryPrompt = `Diagnóstico ejecutivo de Global's (Período analizado: ${periodLabel}):
+    const summaryPrompt = showTrabajos
+      ? `Diagnóstico ejecutivo de Global's (Período analizado: ${periodLabel}):
 
 CONVERSIÓN COMERCIAL (${periodLabel}):
 - Leads recibidos: ${stats.leadsCount} (${stats.leadsWhatsappCount} WhatsApp, ${stats.leadsManualesCount} manuales)
@@ -505,7 +557,25 @@ ${friccionStr || '- Sin bloqueos activos hoy.'}
 - Compras pendientes: ${stats.materialesPendCount} ítems de trabajos + ${stats.comprasGlobalsPend} compras internas Global's
 
 PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
-- Leads/mes: ${stats.avgMensualLeads} | Trabajos creados/mes: ${stats.avgMensualTrabajos} | Culminados/mes: ${stats.avgMensualCulminados}`;
+- Leads/mes: ${stats.avgMensualLeads} | Trabajos creados/mes: ${stats.avgMensualTrabajos} | Culminados/mes: ${stats.avgMensualCulminados}`
+      : `Diagnóstico ejecutivo de Global's (Período analizado: ${periodLabel}):
+
+CONVERSIÓN COMERCIAL (${periodLabel}):
+- Leads recibidos: ${stats.leadsCount} (${stats.leadsWhatsappCount} WhatsApp, ${stats.leadsManualesCount} manuales)
+- Levantamientos registrados: ${stats.levCount} (${stats.levSinConvertir} disponibles)
+
+DISEÑO (${periodLabel}):
+- Propuestas creadas: ${stats.propCount} | Aprobadas: ${stats.propAprobadasCount} | No aprobadas: ${stats.propRechazadasCount}
+- Tasa de aprobación de diseño: ${stats.tasaAprobacionDiseno}% | Tiempo promedio de aprobación: ${formatDays(stats.avgDesignDays)}
+- Diseños activos hoy: ${stats.propActivasHoyCount} | Esperando revisión: ${stats.propEnRevisionHoyCount} | Vencidos hoy: ${stats.propVencidasHoyCount}
+- Rendimiento por diseñador: ${designersStr || 'Sin diseñadores activos'}
+
+CUELLOS DE BOTELLA HOY (EN VIVO):
+${friccionStr || '- Sin bloqueos activos hoy.'}
+- Compras internas Global's pendientes: ${stats.comprasGlobalsPend}
+
+PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
+- Leads/mes: ${stats.avgMensualLeads} | Diseños/mes: ${stats.avgMensualDisenos}`;
 
     try {
       const res = await apiFetch('/api/ai/coo-report', {
@@ -658,31 +728,57 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
             </span>
           </div>
 
-          <div className={styles.kpiCard}>
-            <span className={styles.kpiLabel}>RITMO DE ENTREGA</span>
-            <strong className={styles.kpiValue}>
-              {stats.tasaPuntualidad !== null ? `${stats.tasaPuntualidad}%` : formatDays(stats.avgJobDays)}
-            </strong>
-            <span className={styles.kpiSub}>
-              {stats.tasaPuntualidad !== null
-                ? `a tiempo · ciclo prom. ${formatDays(stats.avgJobDays)}`
-                : `${stats.proyCulminadosCount} culminados en el período`}
-            </span>
-          </div>
+          {showTrabajos ? (
+            <>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>RITMO DE ENTREGA</span>
+                <strong className={styles.kpiValue}>
+                  {stats.tasaPuntualidad !== null ? `${stats.tasaPuntualidad}%` : formatDays(stats.avgJobDays)}
+                </strong>
+                <span className={styles.kpiSub}>
+                  {stats.tasaPuntualidad !== null
+                    ? `a tiempo · ciclo prom. ${formatDays(stats.avgJobDays)}`
+                    : `${stats.proyCulminadosCount} culminados en el período`}
+                </span>
+              </div>
 
-          <div className={styles.kpiCard}>
-            <span className={styles.kpiLabel}>COBRANZA</span>
-            <strong
-              className={`${styles.kpiValue} ${
-                stats.porCobrarCount > 0 ? styles.accentWarn : stats.cobrablesCount > 0 ? styles.accentSuccess : ''
-              }`}
-            >
-              {stats.tasaCobranza}%
-            </strong>
-            <span className={styles.kpiSub}>
-              {stats.pagadosCount} de {stats.cobrablesCount} pagados · {stats.porCobrarCount} por cobrar
-            </span>
-          </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>COBRANZA</span>
+                <strong
+                  className={`${styles.kpiValue} ${
+                    stats.porCobrarCount > 0 ? styles.accentWarn : stats.cobrablesCount > 0 ? styles.accentSuccess : ''
+                  }`}
+                >
+                  {stats.tasaCobranza}%
+                </strong>
+                <span className={styles.kpiSub}>
+                  {stats.pagadosCount} de {stats.cobrablesCount} pagados · {stats.porCobrarCount} por cobrar
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>LEVANTAMIENTOS</span>
+                <strong className={styles.kpiValue}>{stats.levCount}</strong>
+                <span className={styles.kpiSub}>
+                  {stats.levSinConvertir} disponibles para diseño
+                </span>
+              </div>
+
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>DISEÑOS EN CURSO</span>
+                <strong
+                  className={`${styles.kpiValue} ${stats.propVencidasHoyCount > 0 ? styles.accentWarn : ''}`}
+                >
+                  {stats.propActivasHoyCount}
+                </strong>
+                <span className={styles.kpiSub}>
+                  {stats.propEnRevisionHoyCount} por revisar · {stats.propVencidasHoyCount} vencidos
+                </span>
+              </div>
+            </>
+          )}
         </section>
 
         {/* EMBUDO DEL PERÍODO + CUELLOS DE BOTELLA EN VIVO */}
@@ -725,7 +821,11 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
           <section className={styles.surface}>
             <div className={styles.surfaceHead}>
               <h2>CUELLOS DE BOTELLA HOY</h2>
-              <span>{stats.activosHoyCount} trabajos activos</span>
+              <span>
+                {showTrabajos
+                  ? `${stats.activosHoyCount} trabajos activos`
+                  : `${stats.propActivasHoyCount} diseños activos`}
+              </span>
             </div>
 
             {stats.friccion.length === 0 ? (
@@ -757,7 +857,9 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
           <div className={styles.surfaceHead}>
             <h2>EVOLUCIÓN MENSUAL</h2>
             <span>
-              Prom. 6m: {stats.avgMensualLeads} leads · {stats.avgMensualTrabajos} trabajos · {stats.avgMensualCulminados} culminados
+              {showTrabajos
+                ? `Prom. 6m: ${stats.avgMensualLeads} leads · ${stats.avgMensualTrabajos} trabajos · ${stats.avgMensualCulminados} culminados`
+                : `Prom. 6m: ${stats.avgMensualLeads} leads · ${stats.avgMensualDisenos} diseños`}
             </span>
           </div>
 
@@ -777,8 +879,17 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
               />
               <Legend wrapperStyle={{ fontSize: '0.82rem', paddingTop: '6px' }} />
               <Line type="monotone" dataKey="Leads" stroke="#0EA5E9" strokeWidth={2.2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="Trabajos" stroke="#F29718" strokeWidth={2.2} dot={{ r: 3 }} />
-              <Line type="monotone" dataKey="Culminados" stroke="#1E874B" strokeWidth={2.2} dot={{ r: 3 }} />
+              {showTrabajos ? (
+                <>
+                  <Line type="monotone" dataKey="Trabajos" stroke="#F29718" strokeWidth={2.2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Culminados" stroke="#1E874B" strokeWidth={2.2} dot={{ r: 3 }} />
+                </>
+              ) : (
+                <>
+                  <Line type="monotone" dataKey="Diseños" stroke="#F29718" strokeWidth={2.2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="Aprobados" stroke="#1E874B" strokeWidth={2.2} dot={{ r: 3 }} />
+                </>
+              )}
             </LineChart>
           </ResponsiveContainer>
         </section>
@@ -831,11 +942,23 @@ PROMEDIO MENSUAL (ÚLTIMOS 6 MESES):
         </div>
 
         <footer className={styles.footerSummary}>
-          <span>Trabajos del período: <strong>{stats.proyCount}</strong></span>
-          <span>Cierre: <strong>{stats.tasaCierreP}%</strong></span>
-          <span>Cancelados: <strong>{stats.proyCanceladosCount}</strong> ({stats.tasaCancelacionP}%)</span>
-          <span>Levantamientos sin convertir: <strong>{stats.levSinConvertir}</strong></span>
-          <span>Ciclo promedio: <strong>{formatDays(stats.avgJobDays)}</strong></span>
+          {showTrabajos ? (
+            <>
+              <span>Trabajos del período: <strong>{stats.proyCount}</strong></span>
+              <span>Cierre: <strong>{stats.tasaCierreP}%</strong></span>
+              <span>Cancelados: <strong>{stats.proyCanceladosCount}</strong> ({stats.tasaCancelacionP}%)</span>
+              <span>Levantamientos sin convertir: <strong>{stats.levSinConvertir}</strong></span>
+              <span>Ciclo promedio: <strong>{formatDays(stats.avgJobDays)}</strong></span>
+            </>
+          ) : (
+            <>
+              <span>Leads del período: <strong>{stats.leadsCount}</strong></span>
+              <span>Levantamientos: <strong>{stats.levCount}</strong></span>
+              <span>Diseños creados: <strong>{stats.propCount}</strong></span>
+              <span>Diseños aprobados: <strong>{stats.propAprobadasCount}</strong> ({stats.tasaAprobacionDiseno}%)</span>
+              <span>Prom. aprobación: <strong>{formatDays(stats.avgDesignDays)}</strong></span>
+            </>
+          )}
         </footer>
       </main>
     </div>

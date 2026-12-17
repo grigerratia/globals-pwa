@@ -63,6 +63,9 @@ export const getRoleLabel = (rol, cargoFallback = '') => {
 
 export const isMaster = (rol) => rol === ROLES.MASTER;
 
+// Módulo de Trabajos y Tablero reservado únicamente para Masterusuario (reversible desde aquí)
+export const canAccessTrabajos = (rol) => rol === ROLES.MASTER;
+
 export const isDesignerRole = (rol) =>
   [ROLES.DISENADOR, ROLES.LIDER_CREATIVO].includes(rol);
 

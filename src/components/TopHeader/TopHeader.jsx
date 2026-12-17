@@ -25,7 +25,8 @@ import {
   canAccessAdminRRHH,
   canAccessCotizador,
   canAccessLeads,
-  canAccessWhatsAppAdmin
+  canAccessWhatsAppAdmin,
+  canAccessTrabajos
 } from '../../config/roles';
 import logo from '../../assets/logo.png';
 import styles from './TopHeader.module.scss';
@@ -74,6 +75,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   const showCotizador = canAccessCotizador(rol);
   const showLeads = canAccessLeads(rol);
   const showWhatsApp = canAccessWhatsAppAdmin(rol);
+  const showTrabajos = canAccessTrabajos(rol);
   const isActiveUser = rol !== ROLES.PENDIENTE;
 
   useEffect(() => {
@@ -104,7 +106,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
 
   const navItems = [
     isActiveUser && { key: 'operaciones', path: '/operaciones', label: 'Inicio', icon: LayoutGrid },
-    isActiveUser && { key: 'trabajos', path: '/trabajos', label: 'Trabajos', icon: Briefcase },
+    showTrabajos && { key: 'trabajos', path: '/trabajos', label: 'Trabajos', icon: Briefcase },
     showLeads && { key: 'leads', path: '/leads', label: 'Leads', icon: Inbox },
     isActiveUser && { key: 'pendientes', path: '/pendientes', label: 'Pendientes', icon: ListChecks },
     isActiveUser && { key: 'levantamientos', path: '/levantamientos', label: 'Levantamientos', icon: ClipboardList },
@@ -196,7 +198,7 @@ export default function TopHeader({ session: sessionProp, currentView }) {
               );
             })}
 
-            {isActiveUser && (
+            {showTrabajos && (
               <button
                 type="button"
                 className={`${styles.mobileMenuItem} ${activeView === 'tablero' ? styles.activeMobile : ''}`}

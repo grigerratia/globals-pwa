@@ -564,7 +564,9 @@ export default function RequesterPropuestaModal({
             <div className={styles.desktopPaneTitle}>Entregas recibidas y aprobación ({versiones.length})</div>
 
             <div className={styles.versionsScroll}>
-              {propuesta.estado === 'convertido_proyecto' && (propuesta.proyecto_convertido_id || propuesta.proyecto_id) && (
+              {canConvertToJob &&
+                propuesta.estado === 'convertido_proyecto' &&
+                (propuesta.proyecto_convertido_id || propuesta.proyecto_id) && (
                 <div className={styles.actionCardGreen}>
                   <div className={styles.actionCardHead}>
                     <div className={styles.actionCardTitle}>

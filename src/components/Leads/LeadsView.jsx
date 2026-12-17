@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
+import { canAccessTrabajos } from '../../config/roles';
 import TopHeader from '../TopHeader/TopHeader';
 import {
   fetchLeads,
@@ -57,6 +58,7 @@ function buildWaLink(phone) {
 export default function LeadsView() {
   const { session, profile } = useAuth();
   const navigate = useNavigate();
+  const showTrabajos = canAccessTrabajos(profile?.rol);
 
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -432,26 +434,27 @@ export default function LeadsView() {
                         </button>
                       )}
 
-                      {!lead.proyecto_id ? (
-                        <button
-                          type="button"
-                          className={`${styles.actionBtn} ${styles.primaryAction}`}
-                          onClick={() => handleToProject(lead)}
-                          disabled={isBusy}
-                        >
-                          <Briefcase size={14} />
-                          <span>Crear trabajo</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.doneLink}
-                          onClick={() => navigate('/trabajos')}
-                        >
-                          <Briefcase size={14} />
-                          <span>Ver trabajo</span>
-                        </button>
-                      )}
+                      {showTrabajos &&
+                        (!lead.proyecto_id ? (
+                          <button
+                            type="button"
+                            className={`${styles.actionBtn} ${styles.primaryAction}`}
+                            onClick={() => handleToProject(lead)}
+                            disabled={isBusy}
+                          >
+                            <Briefcase size={14} />
+                            <span>Crear trabajo</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.doneLink}
+                            onClick={() => navigate('/trabajos')}
+                          >
+                            <Briefcase size={14} />
+                            <span>Ver trabajo</span>
+                          </button>
+                        ))}
                     </div>
 
                     <div className={styles.secondaryActions}>

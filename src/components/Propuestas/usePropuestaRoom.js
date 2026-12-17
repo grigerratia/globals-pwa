@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isPropuestaApprover, isSuperAdmin } from '../../config/roles';
+import { ROLES, isPropuestaApprover, canAccessTrabajos } from '../../config/roles';
 import {
   PROPUESTA_ESTADOS,
   fetchPropuestaDetail,
@@ -52,7 +52,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   const rol = profile?.rol;
   const userId = session?.user?.id;
   const baseApprover = isPropuestaApprover(rol);
-  const canConvertToJob = isSuperAdmin(rol);
+  const canConvertToJob = canAccessTrabajos(rol);
   const canDelete = [ROLES.MASTER, ROLES.DIRECCION_GENERAL, ROLES.DIRECTOR_COMERCIAL].includes(rol);
 
   const [propuesta, setPropuesta] = useState(null);

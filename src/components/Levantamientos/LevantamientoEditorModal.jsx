@@ -29,7 +29,7 @@ import {
 import { SignedAttachment } from '../Propuestas/SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
-import { isSuperAdmin } from '../../config/roles';
+import { isSuperAdmin, canAccessTrabajos } from '../../config/roles';
 import styles from './LevantamientosHub.module.scss';
 
 export default function LevantamientoEditorModal({
@@ -49,6 +49,7 @@ export default function LevantamientoEditorModal({
   const navigate = useNavigate();
   const isAdmin = isAdminProp !== undefined ? isAdminProp : isSuperAdmin(profile?.rol);
   const canConvertEffective = Boolean(canConvert && isAdmin);
+  const canConvertToJob = Boolean(canConvertEffective && canAccessTrabajos(profile?.rol));
   const canDeleteEffective = Boolean(canDelete && isAdmin);
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
 
@@ -293,7 +294,7 @@ export default function LevantamientoEditorModal({
   };
 
   const handleSendToProject = async () => {
-    if (!canConvertEffective) return;
+    if (!canConvertToJob) return;
     if (!navigator.onLine) {
       setError('Conéctate a internet para crear un proyecto en el Tablero.');
       return;
@@ -628,33 +629,34 @@ export default function LevantamientoEditorModal({
                 </div>
               )}
 
-              {initialLev?.proyecto_id ? (
-                <div className={styles.convertRow}>
-                  <button
-                    type="button"
-                    className={styles.btnConvertProy}
-                    onClick={() => {
-                      onClose();
-                      navigate('/trabajos');
-                    }}
-                  >
-                    <Rocket size={15} />
-                    <span>Vinculada a un Trabajo · Ver en Trabajos</span>
-                  </button>
-                </div>
-              ) : (
-                <div className={styles.convertRow}>
-                  <button
-                    type="button"
-                    className={styles.btnConvertProy}
-                    onClick={handleSendToProject}
-                    disabled={saving || converting}
-                  >
-                    <Rocket size={15} />
-                    <span>{converting ? 'Creando...' : 'Crear Trabajo'}</span>
-                  </button>
-                </div>
-              )}
+              {canConvertToJob &&
+                (initialLev?.proyecto_id ? (
+                  <div className={styles.convertRow}>
+                    <button
+                      type="button"
+                      className={styles.btnConvertProy}
+                      onClick={() => {
+                        onClose();
+                        navigate('/trabajos');
+                      }}
+                    >
+                      <Rocket size={15} />
+                      <span>Vinculada a un Trabajo · Ver en Trabajos</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className={styles.convertRow}>
+                    <button
+                      type="button"
+                      className={styles.btnConvertProy}
+                      onClick={handleSendToProject}
+                      disabled={saving || converting}
+                    >
+                      <Rocket size={15} />
+                      <span>{converting ? 'Creando...' : 'Crear Trabajo'}</span>
+                    </button>
+                  </div>
+                ))}
             </div>
           )}
 

@@ -148,7 +148,7 @@ export default function App() {
         <Route
           path="/tablero"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={[ROLES.MASTER]}>
               <KanbanBoard session={session} />
             </ProtectedRoute>
           }
@@ -177,7 +177,7 @@ export default function App() {
         <Route
           path="/trabajos"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={[ROLES.MASTER]}>
               <TrabajosView />
             </ProtectedRoute>
           }

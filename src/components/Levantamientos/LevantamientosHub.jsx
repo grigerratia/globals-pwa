@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { isSuperAdmin } from '../../config/roles';
+import { isSuperAdmin, canAccessTrabajos } from '../../config/roles';
 import { isUserRelatedToLevantamiento } from '../../utils/visibility';
 import TopHeader from '../TopHeader/TopHeader';
 import LevantamientoEditorModal from './LevantamientoEditorModal';
@@ -57,6 +57,7 @@ export default function LevantamientosHub() {
   const rol = profile?.rol;
   const userId = session?.user?.id;
   const isAdmin = isSuperAdmin(rol);
+  const showTrabajos = canAccessTrabajos(rol);
   const canCreate = isAdmin;
   const canConvert = isAdmin;
   const canDeleteAdmin = isAdmin;
@@ -286,11 +287,14 @@ export default function LevantamientosHub() {
                 (lev.estado === 'pendiente' || !lev.estado) &&
                 !String(lev.medidas || '').trim() &&
                 fotosCount === 0;
+              const rawEst = LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
               const est = lev.isOfflinePending
                 ? { label: 'Por subir', color: '#C46F00' }
                 : needsFieldData
                   ? { label: 'Por llenar', color: '#C46F00' }
-                  : LEVANTAMIENTO_ESTADOS[lev.estado] || LEVANTAMIENTO_ESTADOS.pendiente;
+                  : !showTrabajos && lev.estado === 'en_proyecto'
+                    ? LEVANTAMIENTO_ESTADOS.pendiente
+                    : rawEst;
               const dateInfo = formatStackedDate(lev.created_at);
 
               return (

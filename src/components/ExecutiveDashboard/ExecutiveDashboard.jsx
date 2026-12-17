@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, canAccessPropuestas, canAccessLeads } from '../../config/roles';
+import { ROLES, canAccessPropuestas, canAccessLeads, canAccessTrabajos } from '../../config/roles';
 import {
   canSeeAllData,
   isUserAssignedToProject
@@ -30,6 +30,19 @@ const isValidActivityLog = (log) => {
   if (acc === 'INICIÓ SESIÓN') return false;
   if (acc.startsWith('ERROR') || acc.startsWith('WARN') || acc.includes('BUG')) return false;
   return true;
+};
+
+const isProjectActivityLog = (log) => {
+  if (!log) return false;
+  if (log.detalles?.proyecto_id) return true;
+  const acc = String(log.accion || '').toLowerCase();
+  return (
+    acc.includes('proyecto') ||
+    acc.includes('trabajo') ||
+    acc.includes('columna del tablero') ||
+    acc.includes('columnas del tablero') ||
+    acc.includes('movió proyecto')
+  );
 };
 
 const isClosedOrInactiveProject = (estado) => {
@@ -66,6 +79,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
   const rol = profile?.rol;
   const userEmail = session?.user?.email || profile?.email || '';
   const seesAll = canSeeAllData(rol);
+  const showTrabajosCard = canAccessTrabajos(rol);
   const showDisenoCard = canAccessPropuestas(rol);
   const showLeadsInsteadOfLev =
     canAccessLeads(rol) && [ROLES.DIRECTOR_COMERCIAL, ROLES.GERENTE_OPERACIONES].includes(rol);
@@ -85,11 +99,15 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
         query = query.eq('usuario_id', userId);
       }
       const { data: logs, error } = await query;
-      if (!error && logs) setAuditLogs(logs.filter(isValidActivityLog));
+      if (!error && logs) {
+        setAuditLogs(
+          logs.filter((l) => isValidActivityLog(l) && (showTrabajosCard || !isProjectActivityLog(l)))
+        );
+      }
     } catch (err) {
       console.warn('Error en fetchLogs:', err);
     }
-  }, [seesAll, userId]);
+  }, [seesAll, userId, showTrabajosCard]);
 
   const refreshCounts = useCallback(async () => {
     try {
@@ -211,6 +229,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_logs' }, (payload) => {
         if (!isValidActivityLog(payload.new) || !isMounted) return;
+        if (!showTrabajosCard && isProjectActivityLog(payload.new)) return;
         if (!seesAll && userId && String(payload.new?.usuario_id || '') !== String(userId)) return;
         setAuditLogs((prev) => [payload.new, ...prev.filter((l) => l.id !== payload.new?.id)].slice(0, 25));
       })
@@ -223,7 +242,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       window.removeEventListener('globals:levantamientos-synced', handleLocalChange);
       supabase.removeChannel(channel);
     };
-  }, [fetchLogs, refreshCounts, seesAll, userId]);
+  }, [fetchLogs, refreshCounts, seesAll, userId, showTrabajosCard]);
 
   if (cargando) {
     return (
@@ -275,7 +294,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       icon: ListChecks,
       path: '/pendientes'
     },
-    {
+    showTrabajosCard && {
       key: 'trabajos',
       title: 'Trabajos',
       count: counts.trabajos,
@@ -292,11 +311,13 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
       <TopHeader session={session} currentView="operaciones" />
 
       <main className={styles.mainContent}>
-        <div className={styles.toolbar}>
-          <div className={styles.searchWrap}>
-            <GlobalSearch onResultClick={(id) => setProyectoDetalleId(id)} />
+        {showTrabajosCard && (
+          <div className={styles.toolbar}>
+            <div className={styles.searchWrap}>
+              <GlobalSearch onResultClick={(id) => setProyectoDetalleId(id)} />
+            </div>
           </div>
-        </div>
+        )}
 
         <section className={styles.kpiGrid}>
           {cards.map((c) => {
@@ -336,7 +357,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
               <p className={styles.emptyText}>Sin actividad reciente.</p>
             ) : (
               visibleLogs.map((log) => {
-                const projectId = log.detalles?.proyecto_id || log.detalles?.id;
+                const projectId = showTrabajosCard ? (log.detalles?.proyecto_id || log.detalles?.id) : null;
                 return (
                   <div
                     key={log.id}
@@ -378,7 +399,7 @@ export default function ExecutiveDashboard({ session: sessionProp }) {
         </section>
       </main>
 
-      {proyectoDetalleId && (
+      {showTrabajosCard && proyectoDetalleId && (
         <ProjectDetailModal
           proyectoId={proyectoDetalleId}
           estados={estados}
