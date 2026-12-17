@@ -21,6 +21,8 @@ import Dashboard from './components/Dashboard/Dashboard';
 import Legales from './components/Legales/Legales';
 import DinamoAgent from './components/Dinamo/DinamoAgent';
 import OfflineSyncBar from './components/Common/OfflineSyncBar';
+import SeasonalOverlay from './components/Common/SeasonalOverlay';
+import { SeasonalThemeProvider } from './context/SeasonalThemeContext';
 import DebugConsole from './components/DebugConsole';
 
 function LegalesRoute() {
@@ -115,7 +117,8 @@ export default function App() {
   const rol = profile?.rol;
 
   return (
-    <>
+    <SeasonalThemeProvider>
+      <SeasonalOverlay />
       <OfflineSyncBar />
       <Routes>
         <Route
@@ -385,6 +388,6 @@ export default function App() {
           </>
         )}
       </div>
-    </>
+    </SeasonalThemeProvider>
   );
 }

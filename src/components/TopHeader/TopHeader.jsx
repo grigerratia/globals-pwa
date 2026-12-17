@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import BellNotifications from '../KanbanBoard/BellNotifications';
 import { useAuth } from '../../context/AuthContext';
+import { useSeasonalTheme } from '../../context/SeasonalThemeContext';
 import { apiFetch } from '../../services/api';
 import {
   ROLES,
@@ -39,8 +40,30 @@ export default function TopHeader({ session: sessionProp, currentView }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [waDisconnected, setWaDisconnected] = useState(false);
   const { session: ctxSession, profile, signOut } = useAuth();
+  const { seasonalTheme } = useSeasonalTheme();
+  const [dismissedBannerKey, setDismissedBannerKey] = useState(() => {
+    try {
+      return sessionStorage.getItem('globals_seasonal_dismissed') || '';
+    } catch {
+      return '';
+    }
+  });
   const navigate = useNavigate();
   const location = useLocation();
+
+  const seasonMode = seasonalTheme?.mode || 'none';
+  const seasonMessage = String(seasonalTheme?.message || '').trim();
+  const bannerKey = seasonMode !== 'none' && seasonMessage ? `${seasonMode}:${seasonMessage}` : '';
+  const showSeasonBanner = Boolean(bannerKey && dismissedBannerKey !== bannerKey);
+
+  const dismissSeasonBanner = () => {
+    setDismissedBannerKey(bannerKey);
+    try {
+      sessionStorage.setItem('globals_seasonal_dismissed', bannerKey);
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+  };
 
   const session = sessionProp || ctxSession;
   const rol = profile?.rol || ROLES.PENDIENTE;
@@ -119,10 +142,35 @@ export default function TopHeader({ session: sessionProp, currentView }) {
 
   return (
     <>
-      <header className={styles.topHeader}>
+      <header
+        className={`${styles.topHeader} ${seasonMode !== 'none' ? styles[`season_${seasonMode}`] || '' : ''}`}
+        style={
+          seasonMode === 'personalizado'
+            ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
+            : undefined
+        }
+      >
         <div className={styles.leftGroup}>
           <button type="button" className={styles.logoBtn} onClick={() => goTo('/operaciones')} title="Inicio">
             <img src={logo} alt="Global's" />
+            {seasonMode === 'navidad' && (
+              <svg
+                className={styles.santaHat}
+                viewBox="0 0 24 20"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path d="M4 15C5 7.5 11 3.5 18.5 5.5C15.5 7.5 16 11.5 17 15H4Z" fill="#DC2626" />
+                <circle cx="19.5" cy="6" r="2.4" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="0.6" />
+                <rect x="2.5" y="13.5" width="16" height="4" rx="2" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="0.6" />
+              </svg>
+            )}
+            {seasonMode === 'ano_nuevo' && (
+              <span className={styles.seasonCornerTag} aria-hidden="true">✦</span>
+            )}
+            {seasonMode === 'personalizado' && seasonalTheme.custom_emoji && (
+              <span className={styles.seasonCornerTag} aria-hidden="true">{seasonalTheme.custom_emoji}</span>
+            )}
           </button>
           <span className={styles.dividerVert} />
           <div className={styles.profileInfo}>
@@ -180,6 +228,32 @@ export default function TopHeader({ session: sessionProp, currentView }) {
           </button>
         </div>
       </header>
+
+      {showSeasonBanner && (
+        <div
+          className={`${styles.seasonBanner} ${styles[`banner_${seasonMode}`] || ''}`}
+          style={
+            seasonMode === 'personalizado'
+              ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
+              : undefined
+          }
+        >
+          <span className={styles.seasonBannerText}>
+            {seasonMode === 'navidad' && '🎄 '}
+            {seasonMode === 'ano_nuevo' && '🥂 '}
+            {seasonMode === 'personalizado' && seasonalTheme.custom_emoji ? `${seasonalTheme.custom_emoji} ` : ''}
+            {seasonMessage}
+          </span>
+          <button
+            type="button"
+            className={styles.seasonBannerClose}
+            onClick={dismissSeasonBanner}
+            aria-label="Ocultar aviso de temporada"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {isMobileMenuOpen && (
         <>

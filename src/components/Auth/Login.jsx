@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../../supabase';
+import { useSeasonalTheme } from '../../context/SeasonalThemeContext';
 import styles from './Login.module.scss';
 
 export default function Login() {
@@ -11,6 +12,16 @@ export default function Login() {
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
   const [isRegistering, setIsRegistering] = useState(false);
+  const { seasonalTheme } = useSeasonalTheme();
+  const seasonMode = seasonalTheme?.mode || 'none';
+  const seasonBadgeIcon =
+    seasonMode === 'navidad'
+      ? '🎄'
+      : seasonMode === 'ano_nuevo'
+        ? '🥂'
+        : seasonMode === 'personalizado'
+          ? seasonalTheme.custom_emoji || '✨'
+          : '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,9 +73,22 @@ export default function Login() {
 
   return (
     <div className={styles.container}>
-      <div className={styles.card}>
+      <div
+        className={`${styles.card} ${seasonMode !== 'none' ? styles[`season_${seasonMode}`] || '' : ''}`}
+        style={
+          seasonMode === 'personalizado'
+            ? { '--season-accent': seasonalTheme.custom_color || '#F29718' }
+            : undefined
+        }
+      >
         <h2>{isRegistering ? 'Solicitar Acceso' : 'Iniciar Sesión'}</h2>
         <p className={styles.subtitle}>Gestor de Proyectos Global&apos;s</p>
+        {seasonMode !== 'none' && seasonalTheme.message && (
+          <p className={styles.seasonGreeting}>
+            {seasonBadgeIcon && <span>{seasonBadgeIcon}</span>}
+            <span>{seasonalTheme.message}</span>
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className={styles.form}>
           {isRegistering && (

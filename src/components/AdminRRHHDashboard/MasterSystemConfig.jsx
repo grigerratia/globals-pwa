@@ -16,6 +16,12 @@ const FONT_SIZE_OPTIONS = [
   { value: 20, label: '20 px · Extra grande' }
 ];
 
+const SEASON_DEFAULT_MESSAGES = {
+  navidad: "¡Feliz Navidad, equipo Global's!",
+  ano_nuevo: "¡Feliz Año Nuevo, equipo Global's!",
+  personalizado: ''
+};
+
 function listToLines(list) {
   return Array.isArray(list) ? list.join('\n') : '';
 }
@@ -56,6 +62,11 @@ export default function MasterSystemConfig() {
   const [fontSizeDefault, setFontSizeDefault] = useState(16);
   const [fontSizesByUser, setFontSizesByUser] = useState({});
   const [usersList, setUsersList] = useState([]);
+  const [seasonMode, setSeasonMode] = useState('navidad');
+  const [seasonMessage, setSeasonMessage] = useState("¡Feliz Navidad, equipo Global's!");
+  const [seasonEffect, setSeasonEffect] = useState(true);
+  const [seasonCustomColor, setSeasonCustomColor] = useState('#F29718');
+  const [seasonCustomEmoji, setSeasonCustomEmoji] = useState('✨');
 
   const hydrate = (cfg) => {
     if (!cfg) return;
@@ -72,6 +83,13 @@ export default function MasterSystemConfig() {
     setNotifsPushActivas(cfg.notificaciones_push_activas !== false);
     setFontSizeDefault(cfg.ui_font_size_default || 16);
     setFontSizesByUser(cfg.ui_font_sizes_by_user || {});
+    if (cfg.seasonal_theme) {
+      setSeasonMode(cfg.seasonal_theme.mode || 'none');
+      setSeasonMessage(cfg.seasonal_theme.message || '');
+      setSeasonEffect(cfg.seasonal_theme.effect !== false);
+      setSeasonCustomColor(cfg.seasonal_theme.custom_color || '#F29718');
+      setSeasonCustomEmoji(cfg.seasonal_theme.custom_emoji || '');
+    }
   };
 
   useEffect(() => {
@@ -107,6 +125,17 @@ export default function MasterSystemConfig() {
     });
   };
 
+  const handleSeasonModeChange = (nextMode) => {
+    setSeasonMode(nextMode);
+    if (nextMode === 'navidad' || nextMode === 'ano_nuevo') {
+      const trimmed = seasonMessage.trim();
+      const isDefaultOther = Object.values(SEASON_DEFAULT_MESSAGES).includes(trimmed);
+      if (!trimmed || isDefaultOther) {
+        setSeasonMessage(SEASON_DEFAULT_MESSAGES[nextMode]);
+      }
+    }
+  };
+
   const buildPayload = () => ({
     gemini_models: linesToList(geminiText),
     cohere_models: linesToList(cohereText),
@@ -120,7 +149,14 @@ export default function MasterSystemConfig() {
     notificaciones_wa_activas: notifsWaActivas,
     notificaciones_push_activas: notifsPushActivas,
     ui_font_size_default: Number(fontSizeDefault) || 16,
-    ui_font_sizes_by_user: fontSizesByUser
+    ui_font_sizes_by_user: fontSizesByUser,
+    seasonal_theme: {
+      mode: seasonMode,
+      message: seasonMessage.trim(),
+      effect: seasonEffect,
+      custom_color: seasonCustomColor || '#F29718',
+      custom_emoji: seasonCustomEmoji.trim()
+    }
   });
 
   const handleSave = async (e) => {
@@ -560,6 +596,87 @@ export default function MasterSystemConfig() {
                 </select>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <div>
+            <h2>MOTIVO DE TEMPORADA</h2>
+            <p>Ambientación temporal visible en toda la app y al iniciar sesión.</p>
+          </div>
+        </div>
+
+        <div className={styles.gridTwo}>
+          <label className={styles.field}>
+            <span>Temporada activa</span>
+            <select value={seasonMode} onChange={(e) => handleSeasonModeChange(e.target.value)}>
+              <option value="none">Desactivado (Normal)</option>
+              <option value="navidad">Navidad</option>
+              <option value="ano_nuevo">Año Nuevo</option>
+              <option value="personalizado">Personalizado</option>
+            </select>
+          </label>
+
+          {seasonMode !== 'none' && (
+            <label className={styles.field}>
+              <span>Mensaje para el equipo (opcional)</span>
+              <input
+                type="text"
+                maxLength={120}
+                value={seasonMessage}
+                onChange={(e) => setSeasonMessage(e.target.value)}
+                placeholder="Dejar vacío para ocultar la franja de texto"
+              />
+            </label>
+          )}
+
+          {seasonMode === 'personalizado' && (
+            <>
+              <label className={styles.field}>
+                <span>Color de acento</span>
+                <input
+                  type="color"
+                  value={seasonCustomColor}
+                  onChange={(e) => setSeasonCustomColor(e.target.value)}
+                  style={{ height: '40px', padding: '0.2rem 0.35rem', cursor: 'pointer' }}
+                />
+              </label>
+
+              <label className={styles.field}>
+                <span>Ícono o emoji (opcional)</span>
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={seasonCustomEmoji}
+                  onChange={(e) => setSeasonCustomEmoji(e.target.value)}
+                  placeholder="Ej. 🎉"
+                />
+              </label>
+            </>
+          )}
+        </div>
+
+        {seasonMode !== 'none' && (
+          <div className={styles.toggles}>
+            <label className={styles.toggleRow}>
+              <input
+                type="checkbox"
+                checked={seasonEffect}
+                onChange={(e) => setSeasonEffect(e.target.checked)}
+              />
+              <div>
+                <strong>Efecto ambiental suave</strong>
+                <span>
+                  {seasonMode === 'navidad'
+                    ? 'Copos de nieve sutiles en pantalla sin bloquear toques.'
+                    : seasonMode === 'ano_nuevo'
+                      ? 'Destellos dorados flotando suavemente.'
+                      : 'Partículas suaves con el color de temporada.'}
+                </span>
+              </div>
+            </label>
           </div>
         )}
       </section>
