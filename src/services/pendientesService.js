@@ -173,6 +173,39 @@ export async function uploadPendienteImage(taskId, file) {
   };
 }
 
+export async function uploadPendienteAudio(taskId, audioMeta) {
+  if (!audioMeta?.audioBlob || audioMeta.audioBlob.size === 0) return null;
+
+  const cleanMime = String(audioMeta.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const ext = cleanMime.includes('mp4') || cleanMime.includes('m4a')
+    ? 'm4a'
+    : cleanMime.includes('ogg')
+    ? 'ogg'
+    : 'webm';
+  const fileName = `audio-pendiente-${Date.now()}.${ext}`;
+  const audioFile = new File([audioMeta.audioBlob], fileName, { type: cleanMime });
+
+  const uploaded = await uploadMediaFile(audioFile, {
+    folder: `pendientes/${taskId || 'audio'}`,
+    resourceType: 'video',
+    fileName
+  });
+
+  return {
+    kind: 'audio',
+    nombre: 'Nota de voz',
+    url: uploaded.url,
+    path: uploaded.url,
+    public_id: uploaded.public_id,
+    resource_type: uploaded.resource_type || 'video',
+    provider: 'cloudinary',
+    mime: cleanMime,
+    duration: audioMeta.durationSec || null,
+    size: uploaded.bytes || audioMeta.audioBlob.size || 0,
+    uploaded_at: new Date().toISOString()
+  };
+}
+
 export async function createPendiente({
   userId,
   creadoPorNombre = '',
@@ -183,7 +216,8 @@ export async function createPendiente({
   fechaLimite = null,
   levantamientoId = null,
   levantamientoLabel = '',
-  imageFiles = []
+  imageFiles = [],
+  audioMeta = null
 }) {
   const { data: created, error } = await supabase
     .from('pendientes')
@@ -207,25 +241,40 @@ export async function createPendiente({
 
   if (error) throw error;
 
-  if (imageFiles.length > 0) {
-    const uploadedImages = [];
-    for (const file of imageFiles) {
-      const meta = await uploadPendienteImage(created.id, file);
-      uploadedImages.push(meta);
+  const hasImages = Array.isArray(imageFiles) && imageFiles.length > 0;
+  const hasAudio = Boolean(audioMeta?.audioBlob && audioMeta.audioBlob.size > 0);
+
+  if (hasImages || hasAudio) {
+    const uploadedMedia = [];
+    if (hasImages) {
+      for (const file of imageFiles) {
+        const meta = await uploadPendienteImage(created.id, file);
+        uploadedMedia.push(meta);
+      }
+    }
+    if (hasAudio) {
+      try {
+        const audioItem = await uploadPendienteAudio(created.id, audioMeta);
+        if (audioItem) uploadedMedia.push(audioItem);
+      } catch (audioErr) {
+        console.warn('[Pendientes] No se pudo adjuntar la nota de voz:', audioErr?.message);
+      }
     }
 
-    const { data: updated, error: upErr } = await supabase
-      .from('pendientes')
-      .update({
-        imagenes: uploadedImages,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', created.id)
-      .select('*')
-      .single();
+    if (uploadedMedia.length > 0) {
+      const { data: updated, error: upErr } = await supabase
+        .from('pendientes')
+        .update({
+          imagenes: uploadedMedia,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', created.id)
+        .select('*')
+        .single();
 
-    if (upErr) throw upErr;
-    return updated;
+      if (upErr) throw upErr;
+      return updated;
+    }
   }
 
   return created;
