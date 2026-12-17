@@ -49,6 +49,24 @@
   }
 }
 
+.btnReset {
+  position: absolute;
+  top: 0.9rem;
+  left: 0.9rem;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: none;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+
+  &:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+}
+
 .btnClose {
   position: absolute;
   top: 0.9rem;
@@ -208,6 +226,35 @@
     &.btnStop {
       background: var(--danger);
       animation: pulse-red 1.5s infinite;
+    }
+  }
+
+  .recordingControls {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+
+    .btnListen {
+      flex: 1;
+    }
+  }
+
+  .btnCancelRec {
+    height: 46px;
+    padding: 0 0.95rem;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+    color: var(--ink-secondary);
+    font-size: 0.88rem;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+
+    &:hover {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
     }
   }
 }

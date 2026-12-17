@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
-import { Mic, X, Loader2, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Mic, X, Loader2, Sparkles, Volume2, VolumeX, Square, RotateCcw } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import styles from './DinamoAgent.module.scss';
 import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
-import { sendDinamoMessage } from '../../services/ai/dinamoService';
+import { sendDinamoMessage, resetDinamoSession } from '../../services/ai/dinamoService';
 import { apiFetchRaw } from '../../services/api';
 
 function pcmToWavBlob(pcmBytes, sampleRate = 24000) {
@@ -74,6 +74,20 @@ export default function DinamoAgent({ onClose }) {
   const audioQueueRef = useRef([]);
   const isPlayingRef = useRef(false);
   const currentFetchIdRef = useRef(0);
+  const lastVoiceMetaRef = useRef(null);
+
+  const stopSpeaking = useCallback(() => {
+    window.speechSynthesis.cancel();
+    currentFetchIdRef.current += 1;
+    audioQueueRef.current = [];
+    isPlayingRef.current = false;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
+      audioRef.current = null;
+    }
+    setIsSpeaking(false);
+  }, []);
 
   const fallbackBrowserSpeak = (textToSpeak, fetchId) => {
     if (fetchId !== currentFetchIdRef.current || isMuted || !textToSpeak.trim()) return;
@@ -143,15 +157,7 @@ export default function DinamoAgent({ onClose }) {
   };
 
   async function speak(text) {
-    window.speechSynthesis.cancel();
-    if (audioRef.current) {
-      audioRef.current.pause();
-      if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
-      audioRef.current = null;
-    }
-    audioQueueRef.current = [];
-    isPlayingRef.current = false;
-    currentFetchIdRef.current += 1;
+    stopSpeaking();
     const fetchId = currentFetchIdRef.current;
 
     if (isMuted) return;
@@ -196,10 +202,33 @@ export default function DinamoAgent({ onClose }) {
     setAiResponse('');
     setWidgetDias('');
     setWidgetMotivo('');
+
+    if (audioMeta?.audioBlob) {
+      lastVoiceMetaRef.current = {
+        audioMeta,
+        transcript: text,
+        at: Date.now()
+      };
+    }
+
+    const recentVoice =
+      !audioMeta &&
+      lastVoiceMetaRef.current &&
+      Date.now() - lastVoiceMetaRef.current.at < 180_000
+        ? lastVoiceMetaRef.current
+        : null;
+
+    const effectiveAudioMeta = audioMeta || recentVoice?.audioMeta || null;
+    const effectiveTranscript = audioMeta
+      ? text
+      : recentVoice
+      ? `${recentVoice.transcript}\n${text}`
+      : null;
+
     try {
       const responseText = await sendDinamoMessage(text, {
-        voiceTranscript: audioMeta ? text : null,
-        audioMeta
+        voiceTranscript: effectiveTranscript,
+        audioMeta: effectiveAudioMeta
       });
       setAiResponse(responseText);
       speak(responseText);
@@ -228,20 +257,17 @@ export default function DinamoAgent({ onClose }) {
 
   useEffect(() => {
     startListening();
-    return () => {
-      stopListening(true);
-      window.speechSynthesis.cancel();
-      currentFetchIdRef.current += 1;
-      audioQueueRef.current = [];
-      isPlayingRef.current = false;
-      if (audioRef.current) {
-        audioRef.current.pause();
-        if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
-        audioRef.current = null;
-      }
-      setIsSpeaking(false);
+    const clearSavedVoice = () => {
+      lastVoiceMetaRef.current = null;
     };
-  }, [startListening, stopListening]);
+    window.addEventListener('globals:pendientes-changed', clearSavedVoice);
+
+    return () => {
+      window.removeEventListener('globals:pendientes-changed', clearSavedVoice);
+      stopListening(true);
+      stopSpeaking();
+    };
+  }, [startListening, stopListening, stopSpeaking]);
 
   useEffect(() => {
     window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
@@ -258,30 +284,42 @@ export default function DinamoAgent({ onClose }) {
 
   const toggleMute = () => {
     if (!isMuted) {
-      window.speechSynthesis.cancel();
-      currentFetchIdRef.current += 1;
-      audioQueueRef.current = [];
-      isPlayingRef.current = false;
-      if (audioRef.current) {
-        audioRef.current.pause();
-        if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
-        audioRef.current = null;
-      }
-      setIsSpeaking(false);
+      stopSpeaking();
     }
     setIsMuted(!isMuted);
   };
 
   const resetAndListenAgain = () => {
+    stopSpeaking();
     setAiResponse('');
     setTranscript('');
     startListening();
   };
 
+  const handleResetConversation = () => {
+    stopListening(true);
+    stopSpeaking();
+    lastVoiceMetaRef.current = null;
+    setAiResponse('');
+    setTranscript('');
+    setWidgetDias('');
+    setWidgetMotivo('');
+    resetDinamoSession();
+  };
+
   return (
     <div className={styles.overlay} onClick={onClose}>
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <button className={styles.btnClose} onClick={onClose}>
+        <button
+          type="button"
+          className={styles.btnReset}
+          onClick={handleResetConversation}
+          title="Nueva conversación"
+          aria-label="Nueva conversación"
+        >
+          <RotateCcw size={17} />
+        </button>
+        <button type="button" className={styles.btnClose} onClick={onClose} aria-label="Cerrar">
           <X size={24} />
         </button>
 
@@ -410,15 +448,26 @@ export default function DinamoAgent({ onClose }) {
 
         <div className={styles.controls}>
           {!isListening && !processing && (
-            <button className={styles.btnListen} onClick={resetAndListenAgain}>
-              <Mic size={24} /> Hablar
+            <button type="button" className={styles.btnListen} onClick={resetAndListenAgain}>
+              <Mic size={22} /> Hablar
             </button>
           )}
           {isListening && (
-            <div className={styles.listeningAnimation}>
-              <div className={styles.wave}></div>
-              <div className={styles.wave}></div>
-              <div className={styles.wave}></div>
+            <div className={styles.recordingControls}>
+              <button
+                type="button"
+                className={`${styles.btnListen} ${styles.btnStop}`}
+                onClick={() => stopListening(false)}
+              >
+                <Square size={16} fill="currentColor" /> Detener y enviar ({formattedElapsed})
+              </button>
+              <button
+                type="button"
+                className={styles.btnCancelRec}
+                onClick={() => stopListening(true)}
+              >
+                Cancelar
+              </button>
             </div>
           )}
         </div>
