@@ -38,6 +38,7 @@ export default function LevantamientoEditorModal({
   session,
   profile,
   initialLev = null,
+  prefillData = null,
   linkedProyecto = null,
   empleados = [],
   disenadores = [],
@@ -54,7 +55,8 @@ export default function LevantamientoEditorModal({
   const canConvertEffective = Boolean(canConvert && (isAdmin || profile?.rol === ROLES.LIDER_CREATIVO));
   const canConvertToJob = Boolean(canConvertEffective && isAdmin && canAccessTrabajos(profile?.rol));
   const canDeleteEffective = Boolean(canDelete && isAdmin);
-  const canEditDeadline = isAdmin || !initialLev || initialLev.creado_por === session?.user?.id;
+  const canEditDeadline =
+    isAdmin || (!initialLev && !prefillData?.fecha_limite) || initialLev?.creado_por === session?.user?.id;
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
   const readOnly = Boolean(initialLev) && !canEditLevantamiento(initialLev, {
     userId: session?.user?.id,
@@ -62,25 +64,29 @@ export default function LevantamientoEditorModal({
   });
 
   const [clienteEmpresa, setClienteEmpresa] = useState(
-    initialLev?.cliente_empresa || linkedProyecto?.cliente_empresa || ''
+    initialLev?.cliente_empresa || prefillData?.cliente_empresa || linkedProyecto?.cliente_empresa || ''
   );
   const [clienteNombre, setClienteNombre] = useState(
-    initialLev?.cliente_nombre || linkedProyecto?.cliente_nombre || ''
+    initialLev?.cliente_nombre || prefillData?.cliente_nombre || linkedProyecto?.cliente_nombre || ''
   );
   const [clienteTelefono, setClienteTelefono] = useState(
-    initialLev?.cliente_telefono || linkedProyecto?.cliente_telefono || ''
+    initialLev?.cliente_telefono || prefillData?.cliente_telefono || linkedProyecto?.cliente_telefono || ''
   );
-  const [ubicacion, setUbicacion] = useState(initialLev?.ubicacion || '');
+  const [ubicacion, setUbicacion] = useState(initialLev?.ubicacion || prefillData?.ubicacion || '');
   const [tipoTrabajo, setTipoTrabajo] = useState(
-    initialLev?.tipo_trabajo || linkedProyecto?.titulo || ''
+    initialLev?.tipo_trabajo || prefillData?.tipo_trabajo || linkedProyecto?.titulo || ''
   );
   const [medidas, setMedidas] = useState(initialLev?.medidas || '');
   const [materialesSugeridos, setMaterialesSugeridos] = useState(initialLev?.materiales_sugeridos || '');
+  // Las observaciones técnicas se mantienen vacías cuando proviene de un pendiente dictado,
+  // para que únicamente las redacte quien realiza el levantamiento en sitio.
   const [notas, setNotas] = useState(initialLev?.notas || '');
   const [responsableId, setResponsableId] = useState(
-    initialLev?.responsable_id || session?.user?.id || ''
+    initialLev?.responsable_id || prefillData?.responsable_id || session?.user?.id || ''
   );
-  const [fechaLimite, setFechaLimite] = useState(isoToDateInput(initialLev?.fecha_limite));
+  const [fechaLimite, setFechaLimite] = useState(
+    isoToDateInput(initialLev?.fecha_limite || prefillData?.fecha_limite)
+  );
 
   const [savedFotos, setSavedFotos] = useState(Array.isArray(initialLev?.fotos) ? initialLev.fotos : []);
   const [removedFotos, setRemovedFotos] = useState([]);
@@ -125,7 +131,9 @@ export default function LevantamientoEditorModal({
     const respEmp = empleados.find((emp) => emp.id === responsableId);
     const respName =
       respEmp?.nombre ||
-      (responsableId === session?.user?.id ? profile?.nombre : initialLev?.responsable_nombre) ||
+      (responsableId === session?.user?.id
+        ? profile?.nombre
+        : initialLev?.responsable_nombre || prefillData?.responsable_nombre) ||
       '';
 
     return {
@@ -426,7 +434,6 @@ export default function LevantamientoEditorModal({
                 data-title-input="true"
                 value={clienteEmpresa}
                 onChange={(e) => setClienteEmpresa(e.target.value)}
-                placeholder="Ej. Ferretería Central"
                 required
               />
             </div>
@@ -438,7 +445,6 @@ export default function LevantamientoEditorModal({
                 data-title-input="true"
                 value={tipoTrabajo}
                 onChange={(e) => setTipoTrabajo(e.target.value)}
-                placeholder="Ej. Corpóreo iluminado / Valla"
               />
             </div>
 
@@ -448,7 +454,6 @@ export default function LevantamientoEditorModal({
                 type="text"
                 value={medidas}
                 onChange={(e) => setMedidas(e.target.value)}
-                placeholder="Ej. 3.20m x 1.10m · Altura 4m"
               />
             </div>
 
@@ -458,7 +463,6 @@ export default function LevantamientoEditorModal({
                 type="text"
                 value={ubicacion}
                 onChange={(e) => setUbicacion(e.target.value)}
-                placeholder="Ej. Av. Bermúdez, fachada exterior"
               />
             </div>
 
@@ -468,7 +472,6 @@ export default function LevantamientoEditorModal({
                 type="text"
                 value={clienteNombre}
                 onChange={(e) => setClienteNombre(e.target.value)}
-                placeholder="Persona de contacto"
               />
             </div>
 
@@ -490,7 +493,6 @@ export default function LevantamientoEditorModal({
                 type="tel"
                 value={clienteTelefono}
                 onChange={(e) => setClienteTelefono(e.target.value)}
-                placeholder="0414-0000000"
               />
             </div>
 
@@ -498,7 +500,7 @@ export default function LevantamientoEditorModal({
               <label>Responsable del levantamiento</label>
               {isAdmin ? (
                 <select value={responsableId} onChange={(e) => setResponsableId(e.target.value)}>
-                  <option value="">Seleccionar responsable...</option>
+                  <option value="">Sin asignar</option>
                   {empleados.map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.nombre || emp.email}
@@ -511,6 +513,7 @@ export default function LevantamientoEditorModal({
                   value={
                     empleados.find((emp) => emp.id === responsableId)?.nombre ||
                     initialLev?.responsable_nombre ||
+                    prefillData?.responsable_nombre ||
                     profile?.nombre ||
                     'Asignado'
                   }
@@ -536,17 +539,15 @@ export default function LevantamientoEditorModal({
                 type="text"
                 value={materialesSugeridos}
                 onChange={(e) => setMaterialesSugeridos(e.target.value)}
-                placeholder="Ej. Acrílico 3mm, LED, tubo 1x1"
               />
             </div>
 
             <div className={`${styles.field} ${styles.full}`}>
-              <label>Observaciones técnicas (corriente, anclaje, iluminación, acceso)</label>
+              <label>Observaciones técnicas</label>
               <textarea
                 rows={3}
                 value={notas}
                 onChange={(e) => setNotas(e.target.value)}
-                placeholder="Anota cualquier detalle clave para diseño e instalación..."
               />
             </div>
           </div>

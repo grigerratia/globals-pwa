@@ -162,7 +162,7 @@
 
 .card {
   background: var(--bg-surface);
-  border: none;
+  border: 1px solid #E5E7EB;
   border-radius: 10px;
   padding: 1.2rem 1.3rem;
   display: flex;
@@ -178,6 +178,7 @@
 
   &.offlineCard {
     background: #FFFBF3;
+    border-color: #FDE68A;
   }
 }
 
@@ -450,18 +451,18 @@
   &.full { grid-column: 1 / -1; }
 
   label {
-    font-size: 0.74rem;
-    font-weight: 600;
+    font-size: 0.78rem;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ink-muted);
+    letter-spacing: 0.03em;
+    color: var(--ink-primary);
   }
 
   input, select, textarea {
     width: 100%;
     padding: 0.68rem 0.85rem;
     border-radius: 9px;
-    border: none;
+    border: 1px solid #E2E8F0;
     background: var(--bg-canvas);
     color: var(--ink-primary);
     font-size: 0.9rem;

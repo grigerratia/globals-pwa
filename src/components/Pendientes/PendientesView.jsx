@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isSuperAdmin, isDesignerRole } from '../../config/roles';
+import { ROLES, isSuperAdmin, isDesignerRole, canCreateLevantamientos } from '../../config/roles';
 import { useVoiceRecognition } from '../../hooks/useVoiceRecognition';
 import { apiFetch } from '../../services/api';
 import TopHeader from '../TopHeader/TopHeader';
@@ -44,6 +44,30 @@ import styles from './PendientesView.module.scss';
 const isAudioAttachment = (item) =>
   item?.kind === 'audio' || String(item?.mime || '').startsWith('audio/');
 
+function isLevantamientoTask(task) {
+  if (!task || task.completado || task.levantamiento_id) return false;
+  return /\blevantamiento\b/i.test(`${task.titulo || ''} ${task.descripcion || ''}`);
+}
+
+function buildPrefillFromPendiente(task, fallbackUserId = '', fallbackUserName = '') {
+  if (!task) return null;
+  const cleanedTitle = String(task.titulo || '')
+    .replace(/^(?:hacer|ir\s+a\s+hacer|realizar)?\s*levantamiento\s*(?:t[eé]cnico)?\s*(?:en|de|para)?\s*[:\-–—]?\s*/i, '')
+    .trim();
+  const parts = cleanedTitle
+    .split(/\s*[·|]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return {
+    cliente_empresa: parts[0] || '',
+    tipo_trabajo: parts.slice(1).join(' · '),
+    fecha_limite: task.fecha_limite || null,
+    responsable_id: task.responsable_id || fallbackUserId || '',
+    responsable_nombre: task.responsable_nombre || fallbackUserName || ''
+  };
+}
+
 function getCaracasDateInput(offsetDays = 0) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Caracas',
@@ -58,6 +82,7 @@ export default function PendientesView() {
   const userId = session?.user?.id;
   const canAssignResponsable = isSuperAdmin(profile?.rol);
   const canConvertLev = isSuperAdmin(profile?.rol) || profile?.rol === ROLES.LIDER_CREATIVO;
+  const canCreateLev = canCreateLevantamientos(profile?.rol);
 
   const [tasks, setTasks] = useState([]);
   const [profiles, setProfiles] = useState([]);
@@ -110,6 +135,7 @@ export default function PendientesView() {
   const [confirmToggleId, setConfirmToggleId] = useState(null);
   const [lightboxImage, setLightboxImage] = useState(null);
   const [activeLevModal, setActiveLevModal] = useState(null);
+  const [levFromPendienteTask, setLevFromPendienteTask] = useState(null);
 
   const showTimedToast = useCallback((msg) => {
     clearTimeout(voiceToastTimerRef.current);
@@ -1320,26 +1346,39 @@ export default function PendientesView() {
                           ))}
                       </div>
 
-                      <button
-                        type="button"
-                        className={task.completado ? styles.btnReopen : styles.btnMarkDone}
-                        onClick={() => {
-                          setConfirmDeleteId(null);
-                          setConfirmToggleId(task.id);
-                        }}
-                      >
-                        {task.completado ? (
-                          <>
-                            <RotateCcw size={13} />
-                            <span>Reabrir</span>
-                          </>
-                        ) : (
-                          <>
-                            <Check size={15} strokeWidth={2.4} />
-                            <span>Marcar listo</span>
-                          </>
+                      <div className={styles.cardPrimaryActions}>
+                        {canCreateLev && isLevantamientoTask(task) && (
+                          <button
+                            type="button"
+                            className={styles.btnDoLev}
+                            onClick={() => setLevFromPendienteTask(task)}
+                          >
+                            <ClipboardList size={14} />
+                            <span>Hacer levantamiento</span>
+                          </button>
                         )}
-                      </button>
+
+                        <button
+                          type="button"
+                          className={task.completado ? styles.btnReopen : styles.btnMarkDone}
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setConfirmToggleId(task.id);
+                          }}
+                        >
+                          {task.completado ? (
+                            <>
+                              <RotateCcw size={13} />
+                              <span>Reabrir</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check size={15} strokeWidth={2.4} />
+                              <span>Marcar listo</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </li>
@@ -1572,6 +1611,48 @@ export default function PendientesView() {
           onClose={() => setActiveLevModal(null)}
           onSaved={() => {
             setActiveLevModal(null);
+            loadContext();
+          }}
+        />
+      )}
+
+      {levFromPendienteTask && (
+        <LevantamientoEditorModal
+          session={session}
+          profile={profile}
+          initialLev={null}
+          prefillData={buildPrefillFromPendiente(
+            levFromPendienteTask,
+            userId,
+            profile?.nombre || ''
+          )}
+          empleados={profiles}
+          disenadores={disenadores}
+          canConvert={canConvertLev}
+          canDelete={false}
+          isAdmin={canAssignResponsable}
+          onClose={() => setLevFromPendienteTask(null)}
+          onSaved={async (savedLev) => {
+            const targetTask = levFromPendienteTask;
+            setLevFromPendienteTask(null);
+            if (savedLev?.id && targetTask?.id) {
+              try {
+                const updated = await updatePendiente(targetTask.id, {
+                  levantamiento_id: String(savedLev.id),
+                  levantamiento_label: formatLevantamientoLabel(savedLev)
+                });
+                setTasks((prev) =>
+                  sortPendientes(prev.map((t) => (t.id === targetTask.id ? updated : t)))
+                );
+                window.dispatchEvent(new CustomEvent('globals:pendientes-changed'));
+                showTimedToast('Levantamiento creado y vinculado al pendiente.');
+              } catch (err) {
+                setError(
+                  err.message ||
+                    'Se guardó el levantamiento, pero no se pudo vincular automáticamente al pendiente.'
+                );
+              }
+            }
             loadContext();
           }}
         />

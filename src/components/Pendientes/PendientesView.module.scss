@@ -478,6 +478,7 @@
   flex-direction: column;
   gap: 0.55rem;
   padding: 1.05rem 1.15rem;
+  border: 1px solid #E5E7EB;
   border-radius: 12px;
   background: var(--bg-surface);
   transition: background 0.14s ease, box-shadow 0.14s ease;
@@ -492,6 +493,7 @@
 
   &.soon {
     background: #FEF9E7;
+    border-color: #FDE68A;
 
     .deadline {
       color: #A16207;
@@ -501,6 +503,7 @@
 
   &.overdue {
     background: #FEF2F2;
+    border-color: #FECACA;
 
     .deadline {
       color: #D64545;
@@ -510,6 +513,7 @@
 
   &.completed {
     background: #EDF9F2;
+    border-color: #BBF7D0;
 
     .title {
       text-decoration: line-through;
@@ -694,6 +698,34 @@
   }
 }
 
+.cardPrimaryActions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.btnDoLev {
+  height: 34px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--gold-border);
+  border-radius: 8px;
+  background: var(--gold-soft);
+  color: var(--gold-text);
+  font-size: 0.81rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+
+  &:hover {
+    filter: brightness(0.97);
+  }
+}
+
 .btnMarkDone {
   height: 34px;
   padding: 0 0.9rem;
@@ -707,7 +739,6 @@
   align-items: center;
   gap: 0.35rem;
   cursor: pointer;
-  margin-left: auto;
   transition: filter 0.14s ease;
 
   &:hover {
@@ -728,7 +759,6 @@
   align-items: center;
   gap: 0.35rem;
   cursor: pointer;
-  margin-left: auto;
 
   &:hover {
     background: rgba(30, 135, 75, 0.22);
