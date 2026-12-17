@@ -11,7 +11,8 @@ import {
   Layers,
   X,
   CheckCircle2,
-  MapPin
+  MapPin,
+  User
 } from 'lucide-react';
 import { SignedAudio, SignedAttachment } from './SignedMedia';
 import CameraCaptureModal from '../Common/CameraCaptureModal';
@@ -20,13 +21,16 @@ import { formatDateTimeVE } from '../../utils/kanbanRules';
 import { formatDatePartsVE } from './usePropuestaRoom';
 import styles from './PropuestaDetailModal.module.scss';
 
-export default function DesignerPropuestaModal({ room, onClose }) {
+export default function DesignerPropuestaModal({ room, disenadores = [], onClose }) {
   const {
     propuesta,
     mensajes,
     versiones,
     est,
     isClosed,
+    canReassign,
+    actionLoading,
+    handleReassignDesigner,
     error,
     setError,
     versionFiles,
@@ -43,6 +47,7 @@ export default function DesignerPropuestaModal({ room, onClose }) {
     propuesta.estado === 'en_diseno' || propuesta.estado === 'cambios_solicitados'
   );
   const [cameraTarget, setCameraTarget] = useState(null);
+  const [showDelegatePanel, setShowDelegatePanel] = useState(false);
 
   const lev = propuesta.hoja_levantamiento || {};
   const refs = Array.isArray(propuesta.archivos_referencia) ? propuesta.archivos_referencia : [];
@@ -75,12 +80,65 @@ export default function DesignerPropuestaModal({ room, onClose }) {
             </div>
           </div>
 
-          {propuesta.prioridad === 'urgente' && (
-            <span className={styles.urgentText}>
-              <Flame size={14} /> Urgente
-            </span>
-          )}
+          <div className={styles.headerRight}>
+            {canReassign && !isClosed && (
+              <button
+                type="button"
+                className={styles.inlineAssignBtn}
+                onClick={() => setShowDelegatePanel((v) => !v)}
+                title="Delegar este diseño a otro diseñador"
+              >
+                <User size={13} />
+                <span>Delegar</span>
+              </button>
+            )}
+            {propuesta.prioridad === 'urgente' && (
+              <span className={styles.urgentText}>
+                <Flame size={14} /> Urgente
+              </span>
+            )}
+          </div>
         </header>
+
+        {showDelegatePanel && canReassign && !isClosed && (
+          <div className={styles.assignPanel}>
+            <div className={styles.assignPanelHead}>
+              <span>Delegar diseño a otro diseñador</span>
+              <button type="button" onClick={() => setShowDelegatePanel(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            {disenadores.length === 0 ? (
+              <div className={styles.emptyHint} style={{ padding: '0.5rem 0' }}>
+                No hay diseñadores registrados en Equipo todavía.
+              </div>
+            ) : (
+              <div className={styles.assignList}>
+                {disenadores.map((d) => {
+                  const isCurrent = d.id === propuesta.disenador_id;
+                  const carga = d.cargaActiva || 0;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={`${styles.assignOption} ${isCurrent ? styles.current : ''}`}
+                      onClick={async () => {
+                        await handleReassignDesigner(d.id);
+                        setShowDelegatePanel(false);
+                      }}
+                      disabled={actionLoading}
+                    >
+                      <span>{d.nombre}</span>
+                      <span className={`${styles.loadTag} ${carga === 0 ? styles.free : ''}`}>
+                        {carga === 0 ? 'Libre' : `${carga} activa${carga > 1 ? 's' : ''}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {error && (
           <div className={styles.errorBanner}>

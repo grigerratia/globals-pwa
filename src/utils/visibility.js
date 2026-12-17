@@ -1,4 +1,4 @@
-import { isSuperAdmin, isDesignerRole } from '../config/roles';
+import { ROLES, isSuperAdmin, isDesignerRole, isBoardManager } from '../config/roles';
 
 function norm(value) {
   return String(value || '').trim().toLowerCase();
@@ -29,7 +29,7 @@ export function isUserAssignedToProject(project, { userId, email, rol } = {}) {
 }
 
 export function isUserRelatedToPropuesta(propuesta, { userId, rol } = {}) {
-  if (canSeeAllData(rol)) return true;
+  if (canSeeAllData(rol) || isBoardManager(rol) || rol === ROLES.LIDER_CREATIVO) return true;
   if (!propuesta || !userId) return false;
   const uid = String(userId);
   return String(propuesta.disenador_id || '') === uid || String(propuesta.creado_por || '') === uid;

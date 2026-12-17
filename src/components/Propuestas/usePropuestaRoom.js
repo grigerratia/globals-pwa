@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, isPropuestaApprover, canAccessTrabajos } from '../../config/roles';
+import { ROLES, isPropuestaApprover, canAccessTrabajos, isBoardManager } from '../../config/roles';
 import {
   PROPUESTA_ESTADOS,
   fetchPropuestaDetail,
@@ -64,6 +64,9 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
         propuesta.creado_por === userId &&
         propuesta.disenador_id !== userId
     );
+  const canReassign = Boolean(
+    isApprover || isBoardManager(rol) || rol === ROLES.LIDER_CREATIVO
+  );
   const [mensajes, setMensajes] = useState([]);
   const [versiones, setVersiones] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -407,9 +410,8 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
   const isClosed = Boolean(propuesta && ['convertido_proyecto', 'rechazado_cliente'].includes(propuesta.estado));
   const isDesignerRoleView = Boolean(
     rol === ROLES.DISENADOR ||
-      (rol === ROLES.LIDER_CREATIVO &&
-        (!propuesta || propuesta.creado_por !== userId || propuesta.disenador_id === userId)) ||
-      (!isApprover && propuesta && propuesta.disenador_id === userId && propuesta.creado_por !== userId)
+      (rol === ROLES.LIDER_CREATIVO && Boolean(propuesta && propuesta.disenador_id === userId)) ||
+      (!isApprover && rol !== ROLES.LIDER_CREATIVO && propuesta && propuesta.disenador_id === userId && propuesta.creado_por !== userId)
   );
 
   return {
@@ -418,6 +420,7 @@ export function usePropuestaRoom({ propuestaId, disenadores = [], onClose, onCha
     rol,
     userId,
     isApprover,
+    canReassign,
     canConvertToJob,
     canDelete,
     isDesignerRoleView,

@@ -22,14 +22,14 @@ function formatSelectedDateParts(localDatetimeStr) {
   return { date, time };
 }
 
-export default function CreatePropuestaModal({ session, disenadores = [], onClose, onCreated }) {
+export default function CreatePropuestaModal({ session, disenadores = [], defaultDesignerId = '', onClose, onCreated }) {
   const sortedDesigners = [...disenadores].sort(
     (a, b) => (a.activas || 0) - (b.activas || 0) || (a.nombre || '').localeCompare(b.nombre || '')
   );
 
   const [clienteEmpresa, setClienteEmpresa] = useState('');
   const [titulo, setTitulo] = useState('');
-  const [disenadorId, setDisenadorId] = useState(sortedDesigners[0]?.id || '');
+  const [disenadorId, setDisenadorId] = useState(defaultDesignerId || sortedDesigners[0]?.id || '');
   const [voiceNote, setVoiceNote] = useState(null);
   const [descripcion, setDescripcion] = useState('');
   const [files, setFiles] = useState([]);

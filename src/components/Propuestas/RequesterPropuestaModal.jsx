@@ -55,6 +55,7 @@ export default function RequesterPropuestaModal({
     est,
     isClosed,
     isApprover,
+    canReassign,
     canConvertToJob,
     canDelete,
     error,
@@ -179,7 +180,7 @@ export default function RequesterPropuestaModal({
 
   const lev = propuesta.hoja_levantamiento || {};
   const refs = Array.isArray(propuesta.archivos_referencia) ? propuesta.archivos_referencia : [];
-  const hasMenuOptions = (isApprover && !isClosed) || canDelete;
+  const hasMenuOptions = ((isApprover || canReassign) && !isClosed) || canDelete;
 
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -199,7 +200,7 @@ export default function RequesterPropuestaModal({
               <span className={styles.subSep}>·</span>
               <span className={styles.subTitle}>{propuesta.titulo}</span>
               <span className={styles.subSep}>·</span>
-              {isApprover && !isClosed ? (
+              {canReassign && !isClosed ? (
                 <button
                   type="button"
                   className={`${styles.inlineAssignBtn} ${!propuesta.disenador_id ? styles.unassigned : ''}`}
@@ -267,17 +268,6 @@ export default function RequesterPropuestaModal({
                             <Pencil size={15} /> Editar brief / plazo
                           </button>
 
-                          <button
-                            type="button"
-                            className={styles.menuItem}
-                            onClick={() => {
-                              setShowMenu(false);
-                              setShowAssignPanel(true);
-                            }}
-                          >
-                            <User size={15} /> {propuesta.disenador_id ? 'Cambiar diseñador' : 'Asignar diseñador'}
-                          </button>
-
                           {propuesta.estado === 'aprobado_interno' && (
                             <button
                               type="button"
@@ -306,9 +296,22 @@ export default function RequesterPropuestaModal({
                         </>
                       )}
 
+                      {canReassign && !isClosed && (
+                        <button
+                          type="button"
+                          className={styles.menuItem}
+                          onClick={() => {
+                            setShowMenu(false);
+                            setShowAssignPanel(true);
+                          }}
+                        >
+                          <User size={15} /> {propuesta.disenador_id ? 'Cambiar diseñador' : 'Asignar diseñador'}
+                        </button>
+                      )}
+
                       {canDelete && (
                         <>
-                          {isApprover && !isClosed && <div className={styles.menuDivider} />}
+                          {(isApprover || canReassign) && !isClosed && <div className={styles.menuDivider} />}
                           {!confirmDelete ? (
                             <button
                               type="button"
@@ -353,7 +356,7 @@ export default function RequesterPropuestaModal({
         </header>
 
         {/* Panel selector de diseñador con carga actual */}
-        {showAssignPanel && isApprover && !isClosed && (
+        {showAssignPanel && canReassign && !isClosed && (
           <div className={styles.assignPanel}>
             <div className={styles.assignPanelHead}>
               <span>Elige un diseñador (carga activa)</span>

@@ -32,7 +32,7 @@ export default function PropuestaDetailModal({
   }
 
   if (room.isDesignerRoleView) {
-    return <DesignerPropuestaModal room={room} onClose={onClose} />;
+    return <DesignerPropuestaModal room={room} disenadores={disenadores} onClose={onClose} />;
   }
 
   return (
