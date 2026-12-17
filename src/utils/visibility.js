@@ -1,4 +1,4 @@
-import { isSuperAdmin } from '../config/roles';
+import { isSuperAdmin, isDesignerRole } from '../config/roles';
 
 function norm(value) {
   return String(value || '').trim().toLowerCase();
@@ -37,7 +37,20 @@ export function isUserRelatedToPropuesta(propuesta, { userId, rol } = {}) {
 
 export function isUserRelatedToLevantamiento(lev, { userId, rol } = {}) {
   if (canSeeAllData(rol)) return true;
+  // Diseñadores y Líder Creativo ven todas las hojas para poder diseñar con esa información
+  if (isDesignerRole(rol)) return Boolean(lev);
   if (!lev) return false;
+  if (lev.isOfflinePending) return true;
+  if (!userId) return false;
+  const uid = String(userId);
+  return String(lev.responsable_id || '') === uid || String(lev.creado_por || '') === uid;
+}
+
+/** Puede editar la hoja: admins/master, o quien la creó o es responsable (nunca el Diseñador). */
+export function canEditLevantamiento(lev, { userId, rol } = {}) {
+  if (rol === 'disenador') return false;
+  if (canSeeAllData(rol)) return true;
+  if (!lev) return true;
   if (lev.isOfflinePending) return true;
   if (!userId) return false;
   const uid = String(userId);

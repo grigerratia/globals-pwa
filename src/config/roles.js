@@ -66,17 +66,18 @@ export const isMaster = (rol) => rol === ROLES.MASTER;
 // Módulo de Trabajos y Tablero reservado únicamente para Masterusuario (reversible desde aquí)
 export const canAccessTrabajos = (rol) => rol === ROLES.MASTER;
 
-// Levantamientos accesibles y creables por todos los usuarios activos EXCEPTO RRHH/Admin y Diseñador (Líder Creativo SÍ puede)
+// Levantamientos: todos los usuarios activos EXCEPTO RRHH/Admin.
+// Diseñadores pueden VERLOS (solo lectura) para diseñar con esa información; Líder Creativo SÍ puede crearlos.
 export const canAccessLevantamientos = (rol) =>
   Boolean(rol) &&
   ![
     ROLES.PENDIENTE,
     ROLES.ADMIN_RRHH,
-    ROLES.ASISTENTE_ADMINISTRATIVO,
-    ROLES.DISENADOR
+    ROLES.ASISTENTE_ADMINISTRATIVO
   ].includes(rol);
 
-export const canCreateLevantamientos = (rol) => canAccessLevantamientos(rol);
+export const canCreateLevantamientos = (rol) =>
+  canAccessLevantamientos(rol) && rol !== ROLES.DISENADOR;
 
 export const isDesignerRole = (rol) =>
   [ROLES.DISENADOR, ROLES.LIDER_CREATIVO].includes(rol);

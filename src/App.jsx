@@ -160,7 +160,7 @@ export default function App() {
           path="/levantamientos"
           element={
             <ProtectedRoute
-              deniedRoles={[ROLES.ADMIN_RRHH, ROLES.ASISTENTE_ADMINISTRATIVO, ROLES.DISENADOR]}
+              deniedRoles={[ROLES.ADMIN_RRHH, ROLES.ASISTENTE_ADMINISTRATIVO]}
             >
               <LevantamientosHub />
             </ProtectedRoute>

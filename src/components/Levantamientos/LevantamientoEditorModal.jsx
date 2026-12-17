@@ -31,6 +31,7 @@ import CameraCaptureModal from '../Common/CameraCaptureModal';
 import { formatDateTimeVE } from '../../utils/kanbanRules';
 import { ROLES, isSuperAdmin, canAccessTrabajos, canCreateLevantamientos } from '../../config/roles';
 import { dateInputToIso, isoToDateInput } from '../../services/pendientesService';
+import { canEditLevantamiento } from '../../utils/visibility';
 import styles from './LevantamientosHub.module.scss';
 
 export default function LevantamientoEditorModal({
@@ -55,6 +56,10 @@ export default function LevantamientoEditorModal({
   const canDeleteEffective = Boolean(canDelete && isAdmin);
   const canEditDeadline = isAdmin || !initialLev || initialLev.creado_por === session?.user?.id;
   const isOfflineItem = Boolean(initialLev?.isOfflinePending);
+  const readOnly = Boolean(initialLev) && !canEditLevantamiento(initialLev, {
+    userId: session?.user?.id,
+    rol: profile?.rol
+  });
 
   const [clienteEmpresa, setClienteEmpresa] = useState(
     initialLev?.cliente_empresa || linkedProyecto?.cliente_empresa || ''
@@ -144,6 +149,7 @@ export default function LevantamientoEditorModal({
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
+    if (readOnly) return initialLev;
     if (!initialLev && !canCreateEffective) {
       setError('Tu rol no tiene permiso para crear nuevos levantamientos.');
       return null;
@@ -408,6 +414,10 @@ export default function LevantamientoEditorModal({
           {error && <div className={styles.bannerErr}>{error}</div>}
           {okMsg && <div className={styles.bannerOk}>{okMsg}</div>}
 
+          <fieldset
+            disabled={readOnly}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+          >
           <div className={styles.formGrid}>
             <div className={styles.field}>
               <label>Cliente / Empresa *</label>
@@ -540,8 +550,10 @@ export default function LevantamientoEditorModal({
               />
             </div>
           </div>
+          </fieldset>
 
           <div className={styles.photoSection}>
+            {!readOnly && (
             <div className={styles.photoActions}>
               <button type="button" className={styles.photoBtn} onClick={() => setShowCamera(true)}>
                 <Camera size={15} />
@@ -563,12 +575,14 @@ export default function LevantamientoEditorModal({
                 />
               </label>
             </div>
+            )}
 
             {(savedFotos.length > 0 || offlinePreviews.length > 0 || filePreviews.length > 0) && (
               <div className={styles.thumbs}>
                 {savedFotos.map((f, idx) => (
                   <div key={`saved-${idx}`} className={styles.savedThumbWrap}>
                     <SignedAttachment file={f} compact />
+                    {!readOnly && (
                     <button
                       type="button"
                       className={styles.removeSavedBtn}
@@ -580,6 +594,7 @@ export default function LevantamientoEditorModal({
                     >
                       <X size={12} />
                     </button>
+                    )}
                   </div>
                 ))}
                 {offlinePreviews.map((item, idx) => (
@@ -678,12 +693,14 @@ export default function LevantamientoEditorModal({
 
           <div className={styles.modalFoot}>
             <button type="button" className={styles.btnGhost} onClick={onClose}>
-              Cancelar
+              {readOnly ? 'Cerrar' : 'Cancelar'}
             </button>
+            {!readOnly && (
             <button type="submit" className={styles.btnSave} disabled={saving || converting}>
               <Save size={15} />
               <span>{saving ? 'Guardando...' : !isOnline ? 'Guardar sin internet' : 'Guardar hoja'}</span>
             </button>
+            )}
           </div>
         </form>
       </div>
